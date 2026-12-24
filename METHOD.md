@@ -76,7 +76,11 @@ For `heldout-800`, the weights, the call recipe and the rule for judging were wr
 
 **One comparison is left out.** The held-out tests were set up to compare Micro with a commercial filter. Vendor terms restrict publishing that kind of comparison, so neither its name nor its results are here, and nothing in this repository claims Micro is better or worse than any other product. The comparison with no filter comes from the same runs, but was not the question the tests were set up to answer. The recognizer is unnamed for the same kind of reason, and its transcripts are not included.
 
+**Real recordings.** `real-dinner-77` holds 77 clips from seven DiPCo dinner parties, scored once with each version. The clip list and its corrected transcripts come from a public benchmark with a non-commercial licence, so they are not included. The recordings themselves are openly licensed.
+
 ## Lessons
+
+- **Simulated gains did not carry over to a real room.** The larger networks were trained to treat losing the caller as four times worse than letting someone else through. That won on every simulated set and lost to the older, stricter `micro-32` at real dinner parties, where other people talk most of the time.
 
 - **Varied voices mattered most.** A version trained on clean readers looked best on the practice calls, then lost its lead on new speakers. Adding hundreds of readers with accents and poor microphones fixed that. Tuning the gate and making the network bigger did not.
 - **Send audio at a realistic pace.** To save time, calls were first sent at 10 times normal speed. The recognizer then dropped the start of sentences after a pause, which punished filters that make clean pauses. Those scores were thrown away. The numbers here come from sending speech at 5 times normal speed and pauses at normal speed, without ever catching up in a burst.
@@ -84,7 +88,7 @@ For `heldout-800`, the weights, the call recipe and the rule for judging were wr
 
 ## Limits
 
-- All calls are simulated. They share one recipe, and the test sets share noise clips and rooms with each other, though not with training.
+- All sets except the dinner parties are simulated. They share one recipe, and the test sets share noise clips and rooms with each other, though not with training.
 - The held-out readers speak clearly. Scores on the rougher voices in `practice-320` are worse for every version.
 - Audiobook sentences are not conversation.
 - One recognizer, one language.

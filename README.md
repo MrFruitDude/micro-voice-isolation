@@ -8,7 +8,22 @@ It is built for speech recognition, not for listening. It turns sound down and c
 
 ## Results
 
-Word error is the share of the caller's words that a hosted realtime speech recognizer got wrong, missed or added. "Added" is mostly other people's speech. Lower is better.
+**Which size?** In a real room with other people talking, use `micro-32`. The two larger networks are better on simulated calls but let more of the room through on real recordings. Fixing that is the current work.
+
+### Real recordings
+
+77 clips (57 minutes) from seven real dinner parties, recorded by the microphone each person was wearing while the others talked around them ([DiPCo](https://zenodo.org/records/8122551)). Word error is the share of the wearer's words that a hosted realtime speech recognizer got wrong, missed or added. "Added" is mostly other people's speech. Lower is better.
+
+| | Word error | Wrong | Missed | Added |
+|---|---:|---:|---:|---:|
+| No filter | 100.0% | 9.3 | **2.9** | 87.8 |
+| **micro-32** | **21.3%** | **7.7** | 5.9 | **7.6** |
+| micro-64 | 33.8% | 8.6 | 4.7 | 20.5 |
+| micro-128 | 29.3% | 8.0 | 5.8 | 15.5 |
+
+Seven sessions is a small sample. `micro-32` was better than or level with `micro-64` in all seven.
+
+### Simulated calls
 
 **Held-out test: 800 simulated calls with other people talking, 64,636 words.** The speakers were never used in training or tuning, and the version was fixed before the calls were made.
 
@@ -34,7 +49,7 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 - **It does not help when nobody else is talking.** On the 16 quiet and 16 noise-only calls in the mixed set, every version was slightly worse than no filter (quiet: 4.0 to 4.3% against 3.7%).
 - **It does not help in every crowd.** On the 16 crowd calls in that set it was also slightly worse (9.8 to 11.6% against 9.3%). On the three larger sets it helped in crowds.
 - **It does not recognize a particular person.** It goes by loudness and closeness. Someone equally near the microphone gets through.
-- **It is not proven on real calls.** Every number here comes from simulated calls made of audiobook sentences.
+- **It is not proven on real phone or browser calls.** The real recordings above are dinner parties. The other calls are simulated from audiobook sentences.
 - **It has not been tested behind a browser's own noise suppression**, which many real calls pass through first.
 - **English only** in training and testing.
 
@@ -42,8 +57,8 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 
 | | Parameters | File | CPU per live call, 100 ms packets | 20 ms packets |
 |---|---:|---:|---:|---:|
-| `micro-32` | 16,816 | 36 KB | 0.02% of a core | 0.06% |
-| **`micro-64`**, start here | 58,192 | 121 KB | 0.05% | 0.11% |
+| **`micro-32`**, start here | 16,816 | 36 KB | 0.02% of a core | 0.06% |
+| `micro-64` | 58,192 | 121 KB | 0.05% | 0.11% |
 | `micro-128` | 214,672 | 439 KB | 0.12% | 0.23% |
 
 Measured on an Intel i5-8400 with audio arriving at the speed of speech. Delay is 48 ms for every size.
@@ -54,7 +69,7 @@ Download the program for Linux, Mac or Windows from [Releases](https://github.co
 
 ```sh
 ffmpeg -v error -i call.wav -ar 16000 -ac 1 -f s16le - |
-  ./micro weights/micro-64.nfw |
+  ./micro weights/micro-32.nfw |
   ffmpeg -v error -ar 16000 -ac 1 -f s16le -i - filtered.wav
 ```
 
@@ -71,7 +86,7 @@ As a library, with one filter per microphone:
 ```rust
 use micro_voice_isolation::{Micro, Network, Settings};
 
-let network = Network::from_bytes(&std::fs::read("weights/micro-64.nfw")?)?; // share between calls
+let network = Network::from_bytes(&std::fs::read("weights/micro-32.nfw")?)?; // share between calls
 let settings = Settings::for_width(network.width());
 let mut filter = Micro::new(16_000, network.clone(), settings)?;
 filter.process(&packet, |samples| send(samples)); // any packet size

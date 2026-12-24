@@ -38,14 +38,13 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
-          - { name: linux-x86_64-v3, os: ubuntu-24.04, target: x86_64-unknown-linux-musl, flags: "-C target-cpu=x86-64-v3" }
+          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl, fast: "-C target-cpu=x86-64-v3" }
           - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
           - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
           - { name: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
           - { name: windows-x86_64, os: windows-2025, target: x86_64-pc-windows-msvc }
     env:
-      RUSTFLAGS: ${{ matrix.flags }}
+      FAST: ${{ matrix.fast }}
       TARGET: ${{ matrix.target }}
       NAME: micro-voice-isolation-${{ github.ref_name }}-${{ matrix.name }}
     defaults:
@@ -59,11 +58,18 @@ jobs:
       - name: Test this exact target
         run: cargo test --release --locked --target "$TARGET" -- --nocapture
       - run: cargo build --release --locked --target "$TARGET"
+      - name: The same for newer processors, to lie beside it
+        if: matrix.fast
+        run: |
+          export RUSTFLAGS="$FAST" CARGO_TARGET_DIR=target/fast
+          cargo test --release --locked --target "$TARGET" -- --nocapture
+          cargo build --release --locked --target "$TARGET"
       - name: Package
         run: |
           mkdir -p "dist/$NAME/weights"
           exe=micro; [ "$RUNNER_OS" = Windows ] && exe=micro.exe
           cp "target/$TARGET/release/$exe" README.md METHOD.md CHANGELOG.md LICENSE NOTICE "dist/$NAME/"
+          if [ -n "$FAST" ]; then cp "target/fast/$TARGET/release/$exe" "dist/$NAME/micro-v3"; fi
           cp weights/*.nfw "dist/$NAME/weights/"
           cd dist
           for w in 32 64 128; do
@@ -100,7 +106,7 @@ jobs:
         run: |
           cp weights/*.nfw dist/
           cd dist
-          [ "$(ls *.tar.gz *.zip | wc -l)" -eq 6 ]
+          [ "$(ls *.tar.gz *.zip | wc -l)" -eq 5 ]
           sha256sum * >../SHA256SUMS
           mv ../SHA256SUMS .
           cat SHA256SUMS

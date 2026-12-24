@@ -1,5 +1,5 @@
 //! The network: 80 features, one dense layer, two GRUs and 16 outputs, once per 32 ms.
-//! The order of the packed layers matches training/pack.py.
+//! The order of the packed layers matches `pack` in training/net.py.
 use crate::math::{Matrix, gru, sigmoid, tanh};
 use bytemuck::{Pod, Zeroable};
 use std::sync::Arc;
@@ -18,12 +18,12 @@ impl Network {
     /// Read a packed `.nfw` file. Its size says which network it is.
     pub fn from_bytes(bytes: &[u8]) -> Result<Arc<Self>, &'static str> {
         let weights = match bytes.len() {
-            w32::BYTES => Weights::W32(w32::Parameters::load(bytes)),
-            w64::BYTES => Weights::W64(w64::Parameters::load(bytes)),
-            w128::BYTES => Weights::W128(w128::Parameters::load(bytes)),
+            w32::BYTES => w32::Parameters::load(bytes).map(Weights::W32),
+            w64::BYTES => w64::Parameters::load(bytes).map(Weights::W64),
+            w128::BYTES => w128::Parameters::load(bytes).map(Weights::W128),
             _ => return Err("not a Micro weights file"),
         };
-        Ok(Arc::new(Self(weights)))
+        Ok(Arc::new(Self(weights.ok_or("damaged Micro weights file")?)))
     }
 
     /// Units per layer: 32, 64 or 128.
@@ -146,6 +146,21 @@ fn quantize<const N: usize>(x: &[f32; N], scale: f32) -> [i16; N] {
     q
 }
 
+/// The sums of `G` tiles, side by side. Memory is the slow part: a live call mostly finds its weights in no cache.
+#[inline(always)]
+fn dot<const N: usize, const G: usize>(q: &[i16; N], tiles: &[[[i16; 16]; N]; G]) -> [[Acc; 2]; G] {
+    let mut acc = [[Acc::ZERO; 2]; G];
+    let tiles = tiles.each_ref().map(|t| t.as_chunks::<2>().0);
+    for (i, pair) in q.as_chunks::<2>().0.iter().enumerate() {
+        let lanes: Pair = bytemuck::cast(Acc::splat(bytemuck::cast(*pair)));
+        for (sum, rows) in acc.iter_mut().zip(tiles) {
+            sum[0] += Pair::from_array(rows[i][0]).dot(lanes);
+            sum[1] += Pair::from_array(rows[i][1]).dot(lanes);
+        }
+    }
+    acc
+}
+
 #[inline(always)]
 fn linear<const N: usize, const T: usize, const O: usize>(
     q: &[i16; N],
@@ -156,12 +171,14 @@ fn linear<const N: usize, const T: usize, const O: usize>(
     assert_eq!(O, T * 16);
     assert_eq!(N % 2, 0);
     let mut acc = [[Acc::ZERO; 2]; T];
-    for (i, pair) in q.as_chunks::<2>().0.iter().enumerate() {
-        let lanes: Pair = bytemuck::cast(Acc::splat(bytemuck::cast(*pair)));
-        for (tile, rows) in acc.iter_mut().zip(matrix) {
-            tile[0] += Pair::from_array(rows[2 * i]).dot(lanes);
-            tile[1] += Pair::from_array(rows[2 * i + 1]).dot(lanes);
-        }
+    // The 12 sums of 6 tiles fit in AVX2's 16 registers, so nothing but weights moves through memory.
+    let (groups, rest) = matrix.as_chunks::<6>();
+    let (sums, last) = acc.as_chunks_mut::<6>();
+    for (sum, tiles) in sums.iter_mut().zip(groups) {
+        *sum = dot(q, tiles);
+    }
+    for (sum, tile) in last.iter_mut().zip(rest) {
+        [*sum] = dot(q, std::array::from_ref(tile));
     }
     let mut output = [0.; O];
     for (((y, total), s), b) in output
@@ -180,14 +197,23 @@ fn linear<const N: usize, const T: usize, const O: usize>(
     output
 }
 
-struct Reader<'a>(&'a [u8]);
+struct Reader<'a> {
+    rest: &'a [u8],
+    finite: bool,
+}
 
 impl Reader<'_> {
     fn fill<T: Pod>(&mut self, out: &mut [T]) {
         let out: &mut [u8] = bytemuck::cast_slice_mut(out);
-        let (now, rest) = self.0.split_at(out.len());
+        let (now, rest) = self.rest.split_at(out.len());
         out.copy_from_slice(now);
-        self.0 = rest;
+        self.rest = rest;
+    }
+
+    /// A single number that is not finite would make every sample full scale.
+    fn numbers(&mut self, out: &mut [f32]) {
+        self.fill(out);
+        self.finite &= out.iter().all(|v| v.is_finite());
     }
 
     fn matrix<const IN: usize, const TILES: usize>(&mut self, out: &mut Matrix<IN, TILES>) {
@@ -248,25 +274,28 @@ macro_rules! width {
             }
 
             impl Parameters {
-                pub(super) fn load(bytes: &[u8]) -> Box<Self> {
+                pub(super) fn load(bytes: &[u8]) -> Option<Box<Self>> {
                     let mut p: Box<Self> = bytemuck::zeroed_box();
-                    let mut r = Reader(bytes);
+                    let mut r = Reader {
+                        rest: bytes,
+                        finite: true,
+                    };
                     r.matrix(&mut p.embedding);
-                    r.fill(&mut p.embedding_scale);
-                    r.fill(&mut p.bias);
+                    r.numbers(&mut p.embedding_scale);
+                    r.numbers(&mut p.bias);
                     for layer in [&mut p.first, &mut p.second] {
                         r.matrix(&mut layer.input);
-                        r.fill(&mut layer.input_scale);
-                        r.fill(&mut layer.input_bias);
+                        r.numbers(&mut layer.input_scale);
+                        r.numbers(&mut layer.input_bias);
                         r.matrix(&mut layer.recurrent);
-                        r.fill(&mut layer.recurrent_scale);
-                        r.fill(&mut layer.recurrent_bias);
+                        r.numbers(&mut layer.recurrent_scale);
+                        r.numbers(&mut layer.recurrent_bias);
                     }
                     r.matrix(&mut p.head);
-                    r.fill(&mut p.head_scale);
-                    r.fill(&mut p.offset);
-                    assert!(r.0.is_empty());
-                    p
+                    r.numbers(&mut p.head_scale);
+                    r.numbers(&mut p.offset);
+                    assert!(r.rest.is_empty());
+                    r.finite.then_some(p)
                 }
 
                 #[cfg(test)]
@@ -343,5 +372,7 @@ mod tests {
             });
         }
         assert!(Network::from_bytes(&[0; 100]).is_err());
+        assert!(Network::from_bytes(&[0; w32::BYTES]).is_ok());
+        assert!(Network::from_bytes(&[255; w32::BYTES]).is_err());
     }
 }

@@ -38,6 +38,15 @@ impl Settings {
             mask: if width == 32 { 0.86 } else { 0.95 },
         }
     }
+
+    fn usable(&self) -> bool {
+        [self.audible, self.share, self.low, self.high]
+            .iter()
+            .all(|v| v.is_finite())
+            && self.low < self.high
+            && (0. ..=1.).contains(&self.release)
+            && (0. ..=1.).contains(&self.mask)
+    }
 }
 
 // Fit the predicted gains with a short, symmetric FIR. The output retains
@@ -157,8 +166,11 @@ pub struct Micro {
 }
 
 impl Micro {
-    /// Rates: 8, 16, 24, 32, 44.1 and 48 kHz.
+    /// Rates: 8, 16, 24, 32, 44.1 and 48 kHz. Settings must be finite, with `low` below `high`.
     pub fn new(rate: u32, network: Arc<Network>, settings: Settings) -> Result<Self, &'static str> {
+        if !settings.usable() {
+            return Err("unusable settings");
+        }
         let filter = Filter::new(rate, settings)?;
         let hop = (rate as usize * 32 + 500) / 1000;
         Ok(Self {

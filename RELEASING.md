@@ -5,7 +5,7 @@
 3. Commit, push to `main` and wait for CI to pass.
 4. `git tag vX.Y.Z && git push origin vX.Y.Z`
 
-The [release workflow](.github/workflows/release.yml) checks that the tag, version and changelog agree, runs every test, builds and tests six downloads, then publishes them with checksums and a signed record of where they were built. If any step fails, nothing is published.
+The [release workflow](.github/workflows/release.yml) checks that the tag, version and changelog agree, runs every test, builds and tests five downloads, then publishes them with checksums and a signed record of where they were built. If any step fails, nothing is published.
 
 **New weights:** replace the files in `weights/`, their checkpoints, the scores in the README and `results/`, and the expected output in `tests/data/`. The test in `tests/scored.rs` fails until the filter's output matches the version that was scored.
 

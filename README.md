@@ -59,11 +59,11 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 
 | | Parameters | File | CPU per live call, 100 ms packets | 20 ms packets |
 |---|---:|---:|---:|---:|
-| **`micro-32`**, start here | 16,816 | 36 KB | 0.02% of a core | 0.06% |
-| `micro-64` | 58,192 | 121 KB | 0.05% | 0.11% |
-| `micro-128` | 214,672 | 439 KB | 0.12% | 0.23% |
+| **`micro-32`**, start here | 16,816 | 36 KB | 0.03% of a core | 0.11% |
+| `micro-64` | 58,192 | 121 KB | 0.04% | 0.14% |
+| `micro-128` | 214,672 | 439 KB | 0.11% | 0.25% |
 
-Measured on an Intel i5-8400 with audio arriving at the speed of speech. Delay is 48 ms for every size.
+One program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. The machine was busy, so read these as about right. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01%, 0.02% and 0.05% each with 100 calls on a thread. Delay is 48 ms for every size.
 
 ## Use it
 
@@ -81,7 +81,7 @@ To build it yourself, with Rust 1.90 or newer:
 RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release
 ```
 
-Leave out `RUSTFLAGS` on other machines. Samples can then differ by a few steps out of 32,768. A test compares every build with the output of the filters that were scored.
+The Linux download for Intel and AMD holds this build too, and picks it by itself. Leave out `RUSTFLAGS` on other machines. Samples can then differ by a few steps out of 32,768. A test compares every build with the output of the filters that were scored.
 
 As a library, with one filter per microphone:
 

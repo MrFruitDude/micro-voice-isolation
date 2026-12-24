@@ -71,3 +71,18 @@ fn unsupported_rate_is_an_error() {
     let network = Network::from_bytes(&std::fs::read(path).unwrap()).unwrap();
     assert!(Micro::new(22050, network, Settings::for_width(32)).is_err());
 }
+
+#[test]
+fn unusable_settings_are_errors() {
+    let path = format!("{}/weights/micro-32.nfw", env!("CARGO_MANIFEST_DIR"));
+    let network = Network::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let good = Settings::for_width(32);
+    for settings in [
+        Settings { mask: f32::NAN, ..good },
+        Settings { mask: 1.5, ..good },
+        Settings { release: 2., ..good },
+        Settings { low: 0.6, ..good },
+    ] {
+        assert!(Micro::new(16000, network.clone(), settings).is_err());
+    }
+}

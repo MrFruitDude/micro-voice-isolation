@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86-64, os: ubuntu-24.04 }
+          - { name: Linux x86-64-v3, os: ubuntu-24.04, flags: "-C target-cpu=x86-64-v3" }
+          - { name: Linux ARM, os: ubuntu-24.04-arm }
+          - { name: macOS ARM, os: macos-15 }
+          - { name: macOS Intel, os: macos-15-intel }
+          - { name: Windows, os: windows-2025 }
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked -- --nocapture
+
+  lint:
+    name: Format, lints and oldest Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: rustup toolchain install 1.90 --profile minimal && cargo +1.90 check --locked --all-targets
+
+  python:
+    name: Training and scoring scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q ruff==0.14.0 --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+      - run: .venv/bin/ruff check --select E9,F training benchmark
+      - name: The checkpoints pack into the published weights
+        run: |
+          for w in 64 128; do
+            .venv/bin/python training/export.py weights/checkpoints/micro-$w.pt /tmp/micro-$w.nfw
+            cmp /tmp/micro-$w.nfw weights/micro-$w.nfw
+          done
+      - name: The published tables can be rebuilt
+        run: for f in results/*.csv; do .venv/bin/python benchmark/score.py table "$f"; done

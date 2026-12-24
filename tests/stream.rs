@@ -38,7 +38,10 @@ fn packet_size_never_changes_the_sound() {
             let input = signal(rate as usize + 1);
             let whole = run(&mut f, &input, input.len());
             for packet in [rate as usize / 50, rate as usize / 10, 333] {
-                assert!(run(&mut f, &input, packet) == whole, "{width} units, {rate} Hz, {packet}");
+                assert!(
+                    run(&mut f, &input, packet) == whole,
+                    "{width} units, {rate} Hz, {packet}"
+                );
             }
         }
     }

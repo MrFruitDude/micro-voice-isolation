@@ -4,7 +4,9 @@ use std::io::{Read, Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let path = args.next().ok_or("usage: micro WEIGHTS [rate=16000] [mask=0.95] <in.pcm >out.pcm")?;
+    let path = args
+        .next()
+        .ok_or("usage: micro WEIGHTS [rate=16000] [mask=0.95] <in.pcm >out.pcm")?;
     let network = Network::from_bytes(&std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?)?;
     let (mut rate, mut settings) = (16_000, Settings::for_width(network.width()));
     for arg in args {

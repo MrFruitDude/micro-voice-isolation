@@ -1,0 +1,20 @@
+# Changelog
+
+New weights always get a new version number. Scores belong to the weights and settings they were measured with.
+
+## 0.1.0 (2026-12-24)
+
+First release.
+
+**Which file to download**
+
+- Linux: `linux-x86_64-v3` for Intel and AMD processors from about 2015 on, which is the faster build. `linux-x86_64` works on older ones, `linux-arm64` on ARM.
+- Mac: `macos-arm64` for Apple silicon, `macos-x86_64` for Intel. The program is not signed by Apple, so macOS may ask you to allow it.
+- Windows: `windows-x86_64`.
+- Each one contains the program and all three networks. The `.nfw` files are the networks alone, for use with the Rust library.
+
+**What is in it**
+
+- Three networks: `micro-32`, `micro-64` and `micro-128`. Start with `micro-64`.
+- On 800 held-out simulated calls with other people talking, `micro-128` had 11.41% word error against 19.40% without a filter. `micro-64` has practice scores only. See the README for limits.
+- Training code, checkpoints, the test-call generator and error counts for every call.

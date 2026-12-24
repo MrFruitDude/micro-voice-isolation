@@ -113,11 +113,7 @@ fn eight(a: [Complex; 8]) -> [Complex; 8] {
 fn window<const STRIDE: usize>(samples: &[i16], w: &Tables) -> [V; 32] {
     assert_eq!(samples.len(), STRIDE * 256);
     let mut result = [V::ZERO; 32];
-    for ((out, &win), group) in result
-        .iter_mut()
-        .zip(&w.window)
-        .zip(samples.chunks_exact(STRIDE * 8))
-    {
+    for ((out, &win), group) in result.iter_mut().zip(&w.window).zip(samples.chunks_exact(STRIDE * 8)) {
         let mut lane = [0.; 8];
         for (y, x) in lane.iter_mut().zip(group.as_chunks::<STRIDE>().0) {
             *y = x.iter().map(|&v| i32::from(v)).sum::<i32>() as f32;
@@ -155,11 +151,7 @@ fn analyze(x: &[V; 32], w: &Tables) -> [f32; 128] {
         let re = V::transpose(row.map(|z| z.re));
         let im = V::transpose(row.map(|z| z.im));
         let z = eight(std::array::from_fn(|j| {
-            Complex {
-                re: re[j],
-                im: im[j],
-            }
-            .rotate(w.outer[m][j])
+            Complex { re: re[j], im: im[j] }.rotate(w.outer[m][j])
         }));
         for (b, bin) in z[..4].iter().enumerate() {
             let start = b * 32 + m * 8;

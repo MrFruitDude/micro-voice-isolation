@@ -65,10 +65,7 @@ impl Filter {
 
     fn new(rate: u32, settings: Settings) -> Result<Self, &'static str> {
         static BASES: [OnceLock<Basis>; RATES.len()] = [const { OnceLock::new() }; RATES.len()];
-        let slot = RATES
-            .iter()
-            .position(|&r| r == rate)
-            .ok_or("unsupported sample rate")?;
+        let slot = RATES.iter().position(|&r| r == rate).ok_or("unsupported sample rate")?;
         Ok(Self {
             basis: BASES[slot].get_or_init(|| Self::basis(rate)),
             settings,
@@ -202,8 +199,7 @@ impl Micro {
         let power = spectrum::power(&self.input[split..], self.tables);
         let gains = self.state.predict(&self.network, &power);
         let mut scratch = [0; MAX_HOP];
-        self.filter
-            .apply(&self.input, &mut scratch[..hop], &gains, self.first);
+        self.filter.apply(&self.input, &mut scratch[..hop], &gains, self.first);
         let start = if self.first { hop / 2 } else { 0 };
         self.input.copy_within(hop.., 0);
         // Only the last half-hop and the FIR margin carry over. Use the rest

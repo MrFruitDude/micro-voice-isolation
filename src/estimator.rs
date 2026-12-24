@@ -36,6 +36,8 @@ impl Network {
     }
 }
 
+// Stored in place: a call holds one, and boxing would only add a pointer to follow.
+#[expect(clippy::large_enum_variant)]
 #[derive(Clone)]
 enum Memory {
     W32(w32::State),
@@ -277,7 +279,12 @@ macro_rules! width {
             impl Layer {
                 fn run(&self, x: &[i16; H], state: &mut [i16; H]) {
                     let wx = linear(x, &self.input, &self.input_scale, &self.input_bias);
-                    let rh = linear(state, &self.recurrent, &self.recurrent_scale, &self.recurrent_bias);
+                    let rh = linear(
+                        state,
+                        &self.recurrent,
+                        &self.recurrent_scale,
+                        &self.recurrent_bias,
+                    );
                     let mut hidden = state.map(|v| v as f32 * (1. / 32767.));
                     gru(&mut hidden, &wx, &rh);
                     *state = quantize(&hidden, 32767.);

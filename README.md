@@ -1,5 +1,7 @@
 # Micro voice isolation
 
+[![CI](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml/badge.svg)](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/MrFruitDude/micro-voice-isolation)](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest)
+
 A tiny streaming filter for voice calls, written in Rust. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
 
 It is built for speech recognition, not for listening. It turns sound down and cannot restore a damaged voice.
@@ -48,16 +50,21 @@ Measured on an Intel i5-8400 with audio arriving at the speed of speech. Delay i
 
 ## Use it
 
-Needs Rust 1.90 or newer.
+Download the program for Linux, Mac or Windows from [Releases](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest). The networks are included. ffmpeg reads and writes the audio files:
 
 ```sh
-RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release
 ffmpeg -v error -i call.wav -ar 16000 -ac 1 -f s16le - |
-  target/release/micro weights/micro-64.nfw |
+  ./micro weights/micro-64.nfw |
   ffmpeg -v error -ar 16000 -ac 1 -f s16le -i - filtered.wav
 ```
 
-Leave out `RUSTFLAGS` on other machines. Samples can then differ by a few steps out of 32,768.
+To build it yourself, with Rust 1.90 or newer:
+
+```sh
+RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release
+```
+
+Leave out `RUSTFLAGS` on other machines. Samples can then differ by a few steps out of 32,768. A test compares every build with the output of the filters that were scored.
 
 As a library, with one filter per microphone:
 
@@ -94,6 +101,10 @@ python benchmark/score.py run data/calls --asr 'python benchmark/asr_whisper.py'
 ```
 
 Another recognizer will give other numbers.
+
+## Changes and releases
+
+[CHANGELOG.md](CHANGELOG.md) lists what changed. [RELEASING.md](RELEASING.md) explains how a version is made and how to check a download.
 
 ## Licence
 

@@ -1,0 +1,4 @@
+*.pcm binary
+*.nfw binary
+*.pt binary
+*.sh text eol=lf

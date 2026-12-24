@@ -1,0 +1,8 @@
+/target/
+/data/
+/training/runs/
+__pycache__/
+*.pyc
+.venv/
+.env*
+.ruff_cache/

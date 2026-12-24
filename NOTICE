@@ -1,0 +1,36 @@
+Micro voice isolation
+Copyright 2026 MrFruitDude
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Code
+----
+The matrix layout, activation functions and GRU step in src/math.rs and
+src/estimator.rs are adapted from a Rust port of Nearfield v2.3.1
+(https://github.com/Ground-State-Foundry/nearfield), changed to use 16-bit
+weights and smaller networks. No Nearfield weights or outputs were used to train
+Micro. Nearfield's notice:
+
+    Nearfield
+    Copyright 2026 Ground State Foundry
+
+    Nearfield v2 (this version) contains no third-party model. The model and its
+    weights are by Ground State Foundry.
+
+    Nearfield v1 (tags v1.0.0 and v1.1.0) includes the DeepFilterNet3 model
+    weights and architecture by Hendrik Schröter
+    (https://github.com/Rikorose/DeepFilterNet), licensed under MIT OR
+    Apache-2.0; see the NOTICE file at those tags.
+
+Audio the weights were trained on
+---------------------------------
+None of this audio is included in the repository.
+
+- LibriSpeech (https://www.openslr.org/12/) and Mini LibriSpeech
+  (https://www.openslr.org/31/) by Vassil Panayotov, Guoguo Chen, Daniel Povey
+  and Sanjeev Khudanpur, CC BY 4.0. Speed, level, tone and room were changed and
+  recordings were mixed together.
+- RIRS_NOISES (https://www.openslr.org/28/) by Tom Ko, Vijayaditya Peddinti,
+  Daniel Povey, Michael L. Seltzer and Sanjeev Khudanpur, Apache 2.0, including
+  point-source noises from MUSAN (https://www.openslr.org/17/) by David Snyder,
+  Guoguo Chen and Daniel Povey.

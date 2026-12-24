@@ -1,0 +1,22 @@
+[package]
+name = "micro-voice-isolation"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0"
+publish = false
+description = "A tiny streaming filter that keeps the nearest speaker and silences other people"
+
+[lib]
+name = "micro_voice_isolation"
+
+[[bin]]
+name = "micro"
+path = "src/main.rs"
+
+[dependencies]
+bytemuck = { version = "1.23", features = ["derive", "min_const_generics", "extern_crate_alloc"] }
+wide = "1.8"
+
+[profile.test]
+opt-level = 2

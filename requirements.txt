@@ -1,0 +1,7 @@
+numpy==2.5.5
+scipy==1.18.1
+torch==2.10.0
+soundfile==0.14.0
+soxr==1.2.0
+jiwer==4.0.0
+whisper-normalizer==1.1.1

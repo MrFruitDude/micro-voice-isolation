@@ -1,0 +1,100 @@
+# Micro voice isolation
+
+A tiny streaming filter for voice calls, written in Rust. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
+
+It is built for speech recognition, not for listening. It turns sound down and cannot restore a damaged voice.
+
+## Results
+
+Word error is the share of the caller's words that a hosted realtime speech recognizer got wrong, missed or added. "Added" is mostly other people's speech. Lower is better.
+
+**Held-out test: 800 simulated calls with other people talking, 64,636 words.** The speakers were never used in training or tuning, and the version was fixed before the calls were made.
+
+| | Word error | Wrong | Missed | Added |
+|---|---:|---:|---:|---:|
+| No filter | 19.40% | 3.90 | **1.12** | 14.38 |
+| **micro-128** | **11.41%** | **3.71** | 1.28 | **6.42** |
+
+The difference is 7.99 points (95% interval 7.06 to 8.95).
+
+**Practice sets.** These were used to choose between versions, so expect them to flatter the result a little. micro-64 has only practice scores so far.
+
+| Word error | No filter | micro-32 | micro-64 | micro-128 |
+|---|---:|---:|---:|---:|
+| 300 calls, other people talking | 16.01% | 11.46% | 9.75% | **9.51%** |
+| 320 calls, rougher voices | 23.75% | 18.88% | **16.38%** | **16.38%** |
+| 112 mixed calls | 18.38% | 16.82% | **15.11%** | 15.80% |
+
+Counts for every call are in [results/](results/). Rebuild any table with `python benchmark/score.py table results/heldout-800.csv`.
+
+### What it does not do
+
+- **It does not help when nobody else is talking.** On the 16 quiet and 16 noise-only calls in the mixed set, every version was slightly worse than no filter (quiet: 4.0 to 4.3% against 3.7%).
+- **It does not help in every crowd.** On the 16 crowd calls in that set it was also slightly worse (9.8 to 11.6% against 9.3%). On the three larger sets it helped in crowds.
+- **It does not recognize a particular person.** It goes by loudness and closeness. Someone equally near the microphone gets through.
+- **It is not proven on real calls.** Every number here comes from simulated calls made of audiobook sentences.
+- **It has not been tested behind a browser's own noise suppression**, which many real calls pass through first.
+- **English only** in training and testing.
+
+## Sizes
+
+| | Parameters | File | CPU per live call, 100 ms packets | 20 ms packets |
+|---|---:|---:|---:|---:|
+| `micro-32` | 16,816 | 36 KB | 0.02% of a core | 0.06% |
+| **`micro-64`**, start here | 58,192 | 121 KB | 0.05% | 0.11% |
+| `micro-128` | 214,672 | 439 KB | 0.12% | 0.23% |
+
+Measured on an Intel i5-8400 with audio arriving at the speed of speech. Delay is 48 ms for every size.
+
+## Use it
+
+Needs Rust 1.90 or newer.
+
+```sh
+RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release
+ffmpeg -v error -i call.wav -ar 16000 -ac 1 -f s16le - |
+  target/release/micro weights/micro-64.nfw |
+  ffmpeg -v error -ar 16000 -ac 1 -f s16le -i - filtered.wav
+```
+
+Leave out `RUSTFLAGS` on other machines. Samples can then differ by a few steps out of 32,768.
+
+As a library, with one filter per microphone:
+
+```rust
+use micro_voice_isolation::{Micro, Network, Settings};
+
+let network = Network::from_bytes(&std::fs::read("weights/micro-64.nfw")?)?; // share between calls
+let settings = Settings::for_width(network.width());
+let mut filter = Micro::new(16_000, network.clone(), settings)?;
+filter.process(&packet, |samples| send(samples)); // any packet size
+filter.finish(|samples| send(samples)); // at the end of the call
+```
+
+It accepts 8, 16, 24, 32, 44.1 and 48 kHz. All scores above were measured at 16 kHz.
+
+## Train it and test it
+
+[METHOD.md](METHOD.md) explains how it works, how it was trained and how it was tested, including what went wrong.
+
+```sh
+pip install -r requirements.txt            # plus ffmpeg
+export MICRO_DATA=/big/disk/micro          # about 25 GB
+cd training
+python prepare.py banks && python prepare.py train
+python prepare.py test --readers 130
+```
+
+Then follow [the training steps](METHOD.md#training). To test any filter with any recognizer:
+
+```sh
+python benchmark/make_calls.py data/calls --seed 1224 --calls 800
+python benchmark/score.py run data/calls --asr 'python benchmark/asr_whisper.py' \
+  --filter micro-64='target/release/micro weights/micro-64.nfw'
+```
+
+Another recognizer will give other numbers.
+
+## Licence
+
+Code and weights: [Apache 2.0](LICENSE). Sources and credits: [NOTICE](NOTICE).

@@ -74,8 +74,8 @@ def run(a):
     from whisper_normalizer.english import EnglishTextNormalizer
 
     whisper = EnglishTextNormalizer()
-    # It drops "hmm" and "mmm" but keeps "hmmm", so hums of any length go first.
-    norm = lambda text: whisper(re.sub(r"\b(h+m+|m{2,})\b", " ", text, flags=re.I))  # noqa: E731
+    # It drops "hmm", "um" and "uh" but keeps "hmmm", "ummm" and "uhhh", so any length goes first.
+    norm = lambda text: whisper(re.sub(r"\b(h+m+|m{2,}|u+[mh]+)\b", " ", text, flags=re.I))  # noqa: E731
     calls = json.loads((a.calls / "calls.json").read_text())
     filters = {"none": None, **{n: shlex.split(c) for n, _, c in (f.partition("=") for f in a.filter)}}
     rows = []

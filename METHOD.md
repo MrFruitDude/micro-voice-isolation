@@ -61,7 +61,7 @@ The validation calls that pick the best checkpoint shared some readers with the 
 
 **A test call** is a new simulated call: whole LibriSpeech sentences as the caller, so the right answer is known, with other people around them. It goes through Opus at 48 kbit/s as it would from a browser, then the filter at 16 kHz, then a hosted realtime recognizer at 24 kHz in 100 ms packets, with one new session per call.
 
-**Score.** Word error is wrong, missed and added words over the caller's words, after Whisper's English text normalizer. Hums such as "hmmm" are dropped from both sides. Intervals are bootstraps over calls, or over sessions for the real recordings, comparing filters call by call.
+**Score.** Word error is wrong, missed and added words over the caller's words, after Whisper's English text normalizer. Hums such as "hmmm" and "ummm" are dropped from both sides, however long. Intervals are bootstraps over calls, or over sessions for the real recordings, comparing filters call by call.
 
 **Sets**
 

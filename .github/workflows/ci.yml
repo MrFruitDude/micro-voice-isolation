@@ -17,6 +17,8 @@ jobs:
     name: Test on ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # Apple silicon is tested by the release, not here: GitHub often has no such machine free for 15 minutes and
+    # then fails the run. Linux ARM and macOS Intel cover the same code on every change.
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +26,6 @@ jobs:
           - { name: Linux x86-64, os: ubuntu-24.04 }
           - { name: Linux x86-64-v3, os: ubuntu-24.04, flags: "-C target-cpu=x86-64-v3" }
           - { name: Linux ARM, os: ubuntu-24.04-arm }
-          - { name: macOS ARM, os: macos-15 }
           - { name: macOS Intel, os: macos-15-intel }
           - { name: Windows, os: windows-2025 }
     env:

@@ -7,14 +7,15 @@
 A filter reads mono 16 kHz PCM16 on stdin and writes the same number of samples on stdout.
 The recognizer reads one WAV path per line on stdin and writes one line of text for each, in the same order.
 
-Word error = wrong + missed + extra words, over the caller's words, after Whisper's English text normalizer.
+Word error = wrong + missed + extra words, over the caller's words, after Whisper's English text normalizer, without hums.
 `extra` is mostly other people's speech. Each filter is paired with --vs call by call, and the 95% interval
-resamples callers within each kind of call.
+resamples the CSV's `group` within each kind of call: a call, a recording session or a speaker.
 """
 
 import argparse
 import csv
 import json
+import re
 import shlex
 import subprocess
 import tempfile
@@ -72,7 +73,9 @@ def run(a):
     import jiwer
     from whisper_normalizer.english import EnglishTextNormalizer
 
-    norm = EnglishTextNormalizer()
+    whisper = EnglishTextNormalizer()
+    # It drops "hmm" and "mmm" but keeps "hmmm", so hums of any length go first.
+    norm = lambda text: whisper(re.sub(r"\b(h+m+|m{2,})\b", " ", text, flags=re.I))  # noqa: E731
     calls = json.loads((a.calls / "calls.json").read_text())
     filters = {"none": None, **{n: shlex.split(c) for n, _, c in (f.partition("=") for f in a.filter)}}
     rows = []

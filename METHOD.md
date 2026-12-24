@@ -61,7 +61,7 @@ The validation calls that pick the best checkpoint shared some readers with the 
 
 **A test call** is a new simulated call: whole LibriSpeech sentences as the caller, so the right answer is known, with other people around them. It goes through Opus at 48 kbit/s as it would from a browser, then the filter at 16 kHz, then a hosted realtime recognizer at 24 kHz in 100 ms packets, with one new session per call.
 
-**Score.** Word error is wrong, missed and added words over the caller's words, after Whisper's English text normalizer. Intervals are bootstraps over calls or speakers, comparing filters call by call.
+**Score.** Word error is wrong, missed and added words over the caller's words, after Whisper's English text normalizer. Hums such as "hmmm" are dropped from both sides. Intervals are bootstraps over calls, or over sessions for the real recordings, comparing filters call by call.
 
 **Sets**
 
@@ -69,7 +69,7 @@ The validation calls that pick the best checkpoint shared some readers with the 
 |---|---:|---|---|
 | `practice-300` | 300, others talking | LibriSpeech dev | Tuning |
 | `practice-112` | 112 mixed | LibriSpeech test-other | Tuning |
-| `practice-320` | 320, others talking | LibriSpeech dev-other | First held-out test for an earlier version, practice since |
+| `practice-320` | 320, others talking | LibriSpeech dev-other | First held-out test, for an earlier version that did not pass by its own rule. Practice since |
 | **`heldout-800`** | 800, others talking | 130 readers of `train-clean-360` | Held out for micro-128 |
 | **`heldout-800-b`** | 800, others talking | the next 130 readers | Held out for micro-64 |
 
@@ -81,7 +81,7 @@ For both held-out sets, the weights, the call recipe and the rule for judging we
 
 ## Lessons
 
-- **Simulated gains did not carry over to a real room.** The larger networks were trained to treat losing the caller as four times worse than letting someone else through. That won on every simulated set and lost to the older, stricter `micro-32` at real dinner parties, where other people talk most of the time.
+- **Simulated gains did not carry over to a real room.** The larger networks won on every simulated set and lost to the older `micro-32` at real dinner parties. The likely cause is that training never contained voices as faint as the ones across a real table, so the larger networks learned to let them through. This is being tested.
 
 - **Varied voices mattered most.** A version trained on clean readers looked best on the practice calls, then lost its lead on new speakers. Adding hundreds of readers with accents and poor microphones fixed that. Tuning the gate and making the network bigger did not.
 - **Send audio at a realistic pace.** To save time, calls were first sent at 10 times normal speed. The recognizer then dropped the start of sentences after a pause, which punished filters that make clean pauses. Those scores were thrown away. The numbers here come from sending speech at 5 times normal speed and pauses at normal speed, without ever catching up in a burst.
@@ -89,7 +89,7 @@ For both held-out sets, the weights, the call recipe and the rule for judging we
 
 ## Limits
 
-- All sets except the dinner parties are simulated. They share one recipe, and the test sets share noise clips and rooms with each other, though not with training.
+- All sets except the dinner parties are simulated. They share one recipe, and the test sets share noise clips and rooms with each other. No speaker, noise clip or room recording is shared with training, but the simulated rooms are: the test uses other positions in rooms that training also used. So the held-out sets are new in voices and sentences, not in rooms.
 - The held-out readers speak clearly. Scores on the rougher voices in `practice-320` are worse for every version.
 - Audiobook sentences are not conversation.
 - One recognizer, one language.

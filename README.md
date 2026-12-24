@@ -16,12 +16,12 @@ It is built for speech recognition, not for listening. It turns sound down and c
 
 | | Word error | Wrong | Missed | Added |
 |---|---:|---:|---:|---:|
-| No filter | 100.0% | 9.3 | **2.9** | 87.8 |
-| **micro-32** | **21.3%** | **7.7** | 5.9 | **7.6** |
-| micro-64 | 33.8% | 8.6 | 4.7 | 20.5 |
-| micro-128 | 29.3% | 8.0 | 5.8 | 15.5 |
+| No filter | 101.5% | 7.6 | **2.8** | 91.1 |
+| **micro-32** | **20.6%** | **7.1** | 5.0 | **8.6** |
+| micro-64 | 33.8% | 7.4 | 4.3 | 22.2 |
+| micro-128 | 29.0% | 7.1 | 5.1 | 16.8 |
 
-Seven sessions is a small sample. `micro-32` was better than or level with `micro-64` in all seven.
+This is a small, uneven sample: seven sessions, and one of them holds 33 of the clips. It is enough to show that the larger networks do worse here, not by how much. In every clip the wearer speaks first, which a real call does not promise.
 
 ### Simulated calls
 

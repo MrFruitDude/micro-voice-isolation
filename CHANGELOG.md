@@ -4,6 +4,7 @@ New weights always get a new version number. Scores belong to the weights and se
 
 ## Unreleased
 
+- `micro-64` now has a held-out score: 11.82% word error on 800 new simulated calls, against 19.72% without a filter.
 - **Advice changed: start with `micro-32` for real rooms.** On 77 real dinner-party clips it had 21.3% word error, against 33.8% for `micro-64`, 29.3% for `micro-128` and 100.0% without a filter. The 0.1.0 downloads still say to start with `micro-64`.
 
 ## 0.1.0 (2026-12-24)

@@ -25,16 +25,18 @@ Seven sessions is a small sample. `micro-32` was better than or level with `micr
 
 ### Simulated calls
 
-**Held-out test: 800 simulated calls with other people talking, 64,636 words.** The speakers were never used in training or tuning, and the version was fixed before the calls were made.
+**Held-out tests: 800 simulated calls each, with other people talking.** The speakers were never used in training or tuning, and each version was fixed before its calls were made. The two networks were tested on different calls and speakers, so compare each with its own "no filter" row.
 
 | | Word error | Wrong | Missed | Added |
 |---|---:|---:|---:|---:|
-| No filter | 19.40% | 3.90 | **1.12** | 14.38 |
+| No filter, first set | 19.40% | 3.90 | **1.12** | 14.38 |
 | **micro-128** | **11.41%** | **3.71** | 1.28 | **6.42** |
+| No filter, second set | 19.72% | 4.68 | **1.02** | 14.02 |
+| **micro-64** | **11.82%** | **4.47** | 1.10 | **6.26** |
 
-The difference is 7.99 points (95% interval 7.06 to 8.95).
+Both differences are about 8 points (95% intervals 7.1 to 9.0 and 7.0 to 8.9).
 
-**Practice sets.** These were used to choose between versions, so expect them to flatter the result a little. micro-64 has only practice scores so far.
+**Practice sets.** These were used to choose between versions, so expect them to flatter the result a little.
 
 | Word error | No filter | micro-32 | micro-64 | micro-128 |
 |---|---:|---:|---:|---:|

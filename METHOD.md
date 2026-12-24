@@ -71,8 +71,9 @@ The validation calls that pick the best checkpoint shared some readers with the 
 | `practice-112` | 112 mixed | LibriSpeech test-other | Tuning |
 | `practice-320` | 320, others talking | LibriSpeech dev-other | First held-out test for an earlier version, practice since |
 | **`heldout-800`** | 800, others talking | 130 readers of `train-clean-360` | Held out for micro-128 |
+| **`heldout-800-b`** | 800, others talking | the next 130 readers | Held out for micro-64 |
 
-For `heldout-800`, the weights, the call recipe and the rule for judging were written down before any of its audio existed, and it was scored once. Remake its calls with `prepare.py test --readers 130` and `make_calls.py --seed 1224 --calls 800`.
+For both held-out sets, the weights, the call recipe and the rule for judging were written down before any of the audio existed, and each was scored once. Remake the calls with `prepare.py test --readers 130` and `make_calls.py --seed 1224 --calls 800`, then `prepare.py test --name test2 --avoid test --readers 130` and `make_calls.py --speech test2 --seed 1225 --calls 800`.
 
 **One comparison is left out.** The held-out tests were set up to compare Micro with a commercial filter. Vendor terms restrict publishing that kind of comparison, so neither its name nor its results are here, and nothing in this repository claims Micro is better or worse than any other product. The comparison with no filter comes from the same runs, but was not the question the tests were set up to answer. The recognizer is unnamed for the same kind of reason, and its transcripts are not included.
 

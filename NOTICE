@@ -45,6 +45,9 @@ Edwards, Dan Ellis, David Gelbart, Nelson Morgan, Barbara Peskin, Thilo Pfau,
 Elizabeth Shriberg, Andreas Stolcke and Chuck Wooters, CC BY 4.0. Broken-off words
 and sounds were removed. The recordings are not included.
 
+results/real-meetings-172.csv also holds scores on the AMI Meeting Corpus
+(https://groups.inf.ed.ac.uk/ami/corpus/), CC BY 4.0.
+
 Libraries in the downloadable programs
 --------------------------------------
 bytemuck and wide by Lokathor and contributors, used under Apache 2.0.

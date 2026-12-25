@@ -81,6 +81,8 @@ For both held-out sets, the weights, the call recipe and the rule for judging we
 
 `real-meetings-115` holds 115 clips from the ICSI Meeting Corpus: 100 with other people talking and 15 with only the wearer. An open recognizer scored them, so compare those numbers only with each other. `benchmark/meetings.json` lists the clips and `benchmark/make_meetings.py` rebuilds them. No version in this repository was trained or chosen on them.
 
+`real-meetings-172` joins those 100 clips with 72 from the AMI Meeting Corpus, whose clip list and transcripts come from the same non-commercial benchmark as the dinner parties. So its clips are numbered and the list is not included.
+
 ## Lessons
 
 - **Simulated gains did not carry over to a real room.** The larger networks won on every simulated set and lost to the older `micro-32` at real dinner parties. The likely cause is that training never contained voices as faint as the ones across a real table, so the larger networks learned to let them through. This is being tested.

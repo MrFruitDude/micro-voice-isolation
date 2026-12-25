@@ -12,9 +12,9 @@ It is built for speech recognition, not for listening. It turns sound down and c
 
 ### Beside other open-source filters
 
-[![Bar charts of word error and processor load for Micro, seven other filters and no filter](assets/comparison.png)](COMPARISON.md)
+[![Bar charts of word error and processor load for Micro, eight other filters and no filter](assets/comparison.png)](COMPARISON.md)
 
-In 100 clips of real meetings with other people talking, `micro-32` had the lowest word error of the 11 filters we tested, at about 0.02% of a processor core per call. `micro-64` and `micro-128` did not lead. [COMPARISON.md](COMPARISON.md) has the full table, where Micro is weaker, and how to check it.
+In 172 clips of real meetings with other people talking, `micro-32` was level with the best of the other open-source filters we tested, Nearfield Fast, at about a thousandth of its processor load. Each of the two led on one of the two sets of meetings. `micro-64` and `micro-128` did worse. [COMPARISON.md](COMPARISON.md) has the full tables, where Micro is weaker, and how to check it.
 
 ### Real dinner parties
 

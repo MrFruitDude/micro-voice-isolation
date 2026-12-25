@@ -9,7 +9,8 @@ The recognizer reads one WAV path per line on stdin and writes one line of text 
 
 Word error = wrong + missed + extra words, over the caller's words, after Whisper's English text normalizer, without hums.
 `extra` is mostly other people's speech. Each filter is paired with --vs call by call, and the 95% interval
-resamples the CSV's `group` within each kind of call: a call, a recording session or a speaker.
+resamples the CSV's `group`: a call, a recording session or a speaker. It does so within each kind of call, unless a
+group appears in several kinds.
 """
 
 import argparse
@@ -39,6 +40,8 @@ def table(rows, vs="none", seed=7):
     where = np.array([names.index(g) for _, _, g in calls])
     rng = np.random.default_rng(seed)
     pools = [np.array(sorted({where[i] for i in np.flatnonzero(kinds == k)})) for k in order]
+    if sum(map(len, pools)) > len(names):  # a group is in two kinds of call: draw it once, with all its calls
+        pools = [np.arange(len(names))]
     picks = np.concatenate([rng.choice(p, (10000, len(p))) for p in pools], axis=1)
     print(f"{len(calls)} calls, {int(next(iter(scores.values()))[:, 0].sum())} words. Numbers are % of the caller's words.")
     print(f"{'':12}{'error':>7}{'wrong':>7}{'missed':>7}{'extra':>7} | " + " ".join(f"{k:>6}" for k in order) + f" | error against {vs}")

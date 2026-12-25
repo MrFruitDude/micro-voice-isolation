@@ -37,6 +37,14 @@ it are filtered copies of it.
   point-source noises from MUSAN (https://www.openslr.org/17/) by David Snyder,
   Guoguo Chen and Daniel Povey.
 
+Recordings used only for testing
+--------------------------------
+benchmark/meetings.json contains excerpts of the transcripts of the ICSI Meeting
+Corpus (https://groups.inf.ed.ac.uk/ami/icsi/) by Adam Janin, Don Baron, Jane
+Edwards, Dan Ellis, David Gelbart, Nelson Morgan, Barbara Peskin, Thilo Pfau,
+Elizabeth Shriberg, Andreas Stolcke and Chuck Wooters, CC BY 4.0. Broken-off words
+and sounds were removed. The recordings are not included.
+
 Libraries in the downloadable programs
 --------------------------------------
 bytemuck and wide by Lokathor and contributors, used under Apache 2.0.

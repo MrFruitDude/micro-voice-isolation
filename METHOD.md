@@ -75,9 +75,11 @@ The validation calls that pick the best checkpoint shared some readers with the 
 
 For both held-out sets, the weights, the call recipe and the rule for judging were written down before any of the audio existed, and each was scored once. Remake the calls with `prepare.py test --readers 130` and `make_calls.py --seed 1224 --calls 800`, then `prepare.py test --name test2 --avoid test --readers 130` and `make_calls.py --speech test2 --seed 1225 --calls 800`.
 
-**One comparison is left out.** The held-out tests were set up to compare Micro with a commercial filter. Vendor terms restrict publishing that kind of comparison, so neither its name nor its results are here, and nothing in this repository claims Micro is better or worse than any other product. The comparison with no filter comes from the same runs, but was not the question the tests were set up to answer. The recognizer is unnamed for the same kind of reason, and its transcripts are not included.
+**One comparison is left out.** The held-out tests were set up to compare Micro with a commercial filter. Vendor terms restrict publishing that kind of comparison, so neither its name nor its results are here. The only filters Micro is compared with are open-source ones, in [COMPARISON.md](COMPARISON.md). The comparison with no filter comes from the same runs, but was not the question the tests were set up to answer. The recognizer is unnamed for the same kind of reason, and its transcripts are not included.
 
 **Real recordings.** `real-dinner-77` holds 77 clips from seven DiPCo dinner parties, scored once with each version. The clip list and its corrected transcripts come from a public benchmark with a non-commercial licence, so they are not included. The recordings themselves are openly licensed.
+
+`real-meetings-115` holds 115 clips from the ICSI Meeting Corpus: 100 with other people talking and 15 with only the wearer. An open recognizer scored them, so compare those numbers only with each other. `benchmark/meetings.json` lists the clips and `benchmark/make_meetings.py` rebuilds them. No version in this repository was trained or chosen on them.
 
 ## Lessons
 
@@ -89,7 +91,7 @@ For both held-out sets, the weights, the call recipe and the rule for judging we
 
 ## Limits
 
-- All sets except the dinner parties are simulated. They share one recipe, and the test sets share noise clips and rooms with each other. No speaker, noise clip or room recording is shared with training, but the simulated rooms are: the test uses other positions in rooms that training also used. So the held-out sets are new in voices and sentences, not in rooms.
+- All sets except the dinner parties and the meetings are simulated. They share one recipe, and the test sets share noise clips and rooms with each other. No speaker, noise clip or room recording is shared with training, but the simulated rooms are: the test uses other positions in rooms that training also used. So the held-out sets are new in voices and sentences, not in rooms.
 - The held-out readers speak clearly. Scores on the rougher voices in `practice-320` are worse for every version.
 - Audiobook sentences are not conversation.
-- One recognizer, one language.
+- One language, and one recognizer for everything except the meetings.

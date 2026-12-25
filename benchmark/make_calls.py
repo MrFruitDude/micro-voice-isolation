@@ -11,7 +11,6 @@ OUT/calls.json  what the caller said
 
 import argparse
 import json
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,20 +20,9 @@ import soundfile as sf
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "training"))
 import calls as sim  # noqa: E402
+from opus import opus  # noqa: E402
 
 RATE = 16000
-
-
-def opus(source, out):
-    """Encode and decode at 48 kHz, then 24 kHz. Same length and alignment as the source."""
-    encoded = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(source), "-ar", "48000", "-ac", "1", "-c:a", "libopus", "-b:a", "48k",
-         "-application", "voip", "-frame_duration", "20", "-f", "ogg", "-"], capture_output=True, check=True).stdout
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "ogg", "-i", "-", "-ar", "24000", "-ac", "1", "-f", "s16le", "-"],
-                         input=encoded, capture_output=True, check=True).stdout
-    n = round(sf.info(source).duration * 24000)
-    y = np.frombuffer(raw, "<i2")
-    sf.write(out, np.pad(y, (0, max(0, n - len(y))))[:n], 24000, subtype="PCM_16")
 
 
 def main():

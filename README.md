@@ -10,7 +10,13 @@ It is built for speech recognition, not for listening. It turns sound down and c
 
 **Which size?** In a real room with other people talking, use `micro-32`. The two larger networks are better on simulated calls but let more of the room through on real recordings. Fixing that is the current work.
 
-### Real recordings
+### Beside other open-source filters
+
+[![Bar charts of word error and processor load for Micro, seven other filters and no filter](assets/comparison.png)](COMPARISON.md)
+
+In 100 clips of real meetings with other people talking, `micro-32` had the lowest word error of the 11 filters we tested, at about 0.02% of a processor core per call. `micro-64` and `micro-128` did not lead. [COMPARISON.md](COMPARISON.md) has the full table, where Micro is weaker, and how to check it.
+
+### Real dinner parties
 
 77 clips (57 minutes) from seven real dinner parties, recorded by the microphone each person was wearing while the others talked around them ([DiPCo](https://zenodo.org/records/8122551)). Word error is the share of the wearer's words that a hosted realtime speech recognizer got wrong, missed or added. "Added" is mostly other people's speech. Lower is better.
 
@@ -51,7 +57,7 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 - **It does not help when nobody else is talking.** On the 16 quiet and 16 noise-only calls in the mixed set, every version was slightly worse than no filter (quiet: 4.0 to 4.3% against 3.7%).
 - **It does not help in every crowd.** On the 16 crowd calls in that set it was also slightly worse (9.8 to 11.6% against 9.3%). On the three larger sets it helped in crowds.
 - **It does not recognize a particular person.** It goes by loudness and closeness. Someone equally near the microphone gets through.
-- **It is not proven on real phone or browser calls.** The real recordings above are dinner parties. The other calls are simulated from audiobook sentences.
+- **It is not proven on real phone or browser calls.** The real recordings above are meetings and dinner parties. The other calls are simulated from audiobook sentences.
 - **It has not been tested behind a browser's own noise suppression**, which many real calls pass through first.
 - **English only** in training and testing.
 

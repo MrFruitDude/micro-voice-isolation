@@ -9,7 +9,7 @@ The first release of the assembly version. It has its own numbers, apart from th
 The filter and the program are now assembly: one version for ARM and one for Intel and AMD. The networks are the same. All five downloads now write exactly the same samples, those of 0.2.0 on a Mac with Apple silicon. Before, the Intel and AMD version for Linux could differ by a few steps out of 32,768 (at most 5 in our 540 test runs).
 
 - **Two to four times less processor time on Apple silicon** for a long recording: 48% of what 0.2.0 takes with `micro-32`, 41% with `micro-64` and 24% with `micro-128`. A live call in 100 ms packets takes 37 to 57% less. Part of its cost is moving the audio, which stays.
-- **15 to 24% less on an AMD EPYC** (a Fly.io machine), where 0.2.0 already used AVX2.
+- **15 to 24% less on an AMD EPYC** (a Fly.io machine) and 4 to 22% less on an Intel i5-8400, where 0.2.0 already used AVX2. `micro-128` gains least on Intel.
 - **Intel and AMD processors now need AVX2 and FMA.** 0.2.0 also ran on older ones. There the program now stops with a clear message.
 - **One Linux file again.** `micro-v3` is gone, because there is no slower build beside it.
 - The library has a C interface in place of the Rust one, and every download holds it as `libmicro.a`. The caller keeps the network until the last filter is gone. Rust used to see to that.

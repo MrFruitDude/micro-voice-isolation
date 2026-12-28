@@ -1,0 +1,26 @@
+{
+ "out": "runs/second",
+ "tracks": "data",
+ "frames": 1250,
+ "batch": 64,
+ "steps": 16000,
+ "lr": 0.0015,
+ "seed": 42,
+ "every": 1000,
+ "sets": [],
+ "runs": [
+  {
+   "name": "micro-128",
+   "start": "micro-128-first.pt",
+   "data": "real,away",
+   "bits": 8,
+   "bits_from": 11000,
+   "keep": 1.5,
+   "far": 1,
+   "near_down": 0.005,
+   "pause_down": 2e-06,
+   "near_cover": 10,
+   "pause_cover": 1.3
+  }
+ ]
+}

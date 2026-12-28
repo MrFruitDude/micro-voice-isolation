@@ -36,6 +36,9 @@ it are filtered copies of it.
   Daniel Povey, Michael L. Seltzer and Sanjeev Khudanpur, Apache 2.0, including
   point-source noises from MUSAN (https://www.openslr.org/17/) by David Snyder,
   Guoguo Chen and Daniel Povey.
+- Aachen Impulse Response Database by Marco Jeub, Magnus Schaefer and Peter Vary,
+  RWTH Aachen University, MIT, from the copy inside RIRS_NOISES. micro-128 only.
+- MB-RIRs 1.0, simulated room responses, CC0. micro-128 only.
 
 Recordings used only for testing
 --------------------------------
@@ -47,6 +50,17 @@ and sounds were removed. The recordings are not included.
 
 results/real-meetings-172.csv also holds scores on the AMI Meeting Corpus
 (https://groups.inf.ed.ac.uk/ami/corpus/), CC BY 4.0.
+
+results/real-meetings-521.csv holds scores on other clips of the AMI Meeting Corpus
+and on NOTSOFAR-1 (https://github.com/microsoft/NOTSOFAR1-Challenge) by Alon Vinnikov
+and others, CC BY 4.0. The clips were cut and sent through Opus. Neither the
+recordings nor their transcripts are included.
+
+results/echo-rooms.csv holds scores on calls made from LibriSpeech, the BUT Speech@FIT
+Reverb Database (https://speech.fit.vut.cz/software/but-speech-fit-reverb-database) by
+Igor Szöke and others, and DEMAND (https://zenodo.org/records/1227121) by Joachim
+Thiemann, Nobutaka Ito and Emmanuel Vincent, all CC BY 4.0. The audio was changed and
+mixed. It is not included.
 
 Libraries in the downloadable programs
 --------------------------------------

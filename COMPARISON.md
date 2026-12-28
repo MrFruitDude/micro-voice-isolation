@@ -6,6 +6,8 @@
 
 > **Corrected on 25 December 2026.** The first version of this page used only the ICSI meetings and said `micro-32` had the lowest word error. On a second set of meetings, AMI, Nearfield Fast is ahead. Both sets are here now, and VoxLock has been added.
 
+> **Since version 0.2.0** there is a new `micro-128`. It is not in these tables: both sets of meetings helped to choose it, so its score here would flatter it. It has its own test on [459 other clips](README.md#real-meetings). `micro-32` and `micro-64` have not changed.
+
 ## Word error
 
 172 clips from real meetings, 9,000 words: 100 from the ICSI corpus (49 people) and 72 from the AMI corpus (72 meetings). Each clip follows one person's headset microphone while others talk in the same room. "Added" is mostly other people's speech. Lower is better. Brackets are 95% intervals that resample people (ICSI) and meetings (AMI). The recognizer is Parakeet TDT 0.6B v2.
@@ -15,7 +17,7 @@
 | **micro-32** | **22.4%** | 3.6 | 5.6 | **13.2** | | **16.4%** | 30.5% |
 | **Nearfield Fast** | **23.2%** | 3.6 | 5.3 | 14.4 | +0.8 [-5.7, +6.4] | 25.2% | **20.6%** |
 | Scicom CPU † | 27.6% | 4.3 | 5.4 | 17.9 | +5.1 [-1.4, +10.9] | 29.7% | 24.7% |
-| micro-128 | 30.6% | 4.0 | 5.7 | 20.9 | +8.2 [+4.3, +12.8] | 30.5% | 30.8% |
+| micro-128 of 0.1 | 30.6% | 4.0 | 5.7 | 20.9 | +8.2 [+4.3, +12.8] | 30.5% | 30.8% |
 | Nearfield Best | 31.7% | 4.1 | 4.7 | 22.9 | +9.3 [+2.4, +15.5] | 34.3% | 28.2% |
 | VoxLock † | 34.8% | 4.9 | 5.3 | 24.5 | +12.3 [+5.2, +19.3] | 39.0% | 29.2% |
 | micro-64 | 34.9% | 4.4 | 5.1 | 25.4 | +12.5 [+8.4, +17.2] | 35.1% | 34.7% |
@@ -42,7 +44,7 @@ One live call per program, 100 ms packets at the speed of speech, on an Intel i5
 |---|---:|---:|---:|
 | **micro-32** | **0.021%** | 48 ms | 16,816 |
 | micro-64 | 0.042% | 48 ms | 58,192 |
-| micro-128 | 0.103% | 48 ms | 214,672 |
+| micro-128 of 0.1 | 0.103% | 48 ms | 214,672 |
 | WebRTC noise suppression | 0.135% | **16 ms** | no network |
 | RNNoise | 3.5% | 30 ms | 2,888,225 |
 | DTLN | 9.0% | 32 ms | 987,778 |
@@ -60,7 +62,7 @@ One live call per program, 100 ms packets at the speed of speech, on an Intel i5
 ## Where Micro is weaker
 
 - **On the AMI meetings Nearfield Fast is clearly better:** 9.9 points, 95% interval 0.4 to 22.6.
-- **Its two larger sizes do worse.** Nearfield Fast beats both.
+- **Its two larger sizes of version 0.1 do worse.** Nearfield Fast beats both.
 - **Meetings are not phone calls.** The rooms are quiet, the microphones are headsets, and everybody speaks English.
 
 VoxLock has a handicap here: it passes sound through until it has heard 3 seconds of speech, and these clips are short. On long calls it should do better.

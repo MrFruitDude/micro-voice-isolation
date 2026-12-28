@@ -2,6 +2,21 @@
 
 New weights always get a new version number. Scores belong to the weights and settings they were measured with.
 
+## 0.2.0 (2026-12-28)
+
+`micro-128` is a new network. `micro-32` and `micro-64` are unchanged, and so is every sample they write.
+
+- **Advice changed: start with `micro-128`.** On 459 clips of real meetings it has 9.8% word error, against 10.8% for `micro-32` and 72.4% without a filter, heard by Parakeet TDT 0.6B v2. The lead over `micro-32` is small, comes from one of the two sets of meetings, and was measured on clips that also helped to choose the network.
+- **The fault of the old one is fixed.** It let faint voices through in pauses. The new one was trained on calls that sound more like real meetings, and pays for a voice by whether a recognizer could read it.
+- **Cheaper:** `micro-128` keeps its weights in 8 bits. About 0.08% of a core per live call in 100 ms packets, against 0.10% for the old one beside it.
+- **Echo and distance, now measured.** With a caller alone in nine echoing rooms, `micro-128` has 4.5% word error, against 4.3% without a filter and 13.0% with `micro-32`. **Use `micro-32` only with a headset or very close to the microphone.** That was true of 0.1 as well, but not known.
+- **Keep echo cancellation on.** Before the caller's first words, `micro-128` lets an assistant's voice from a loudspeaker through almost completely. After them it lets more through than `micro-32` when that voice is 20 dB quieter than the caller. That is the one of ten conditions of its last test that it failed. The README has the numbers.
+- **A caller who is alone can lose a few words,** with `micro-32` as well as with `micro-128`. The README has the numbers.
+- The training code of the new network is in `training/second/`.
+- In the results files the old network is now called `micro-128-0.1`. It is still in the 0.1.1 release. This version reads its file too, but rounds it to 8 bits, so its samples change slightly.
+
+**Which file to download:** `linux-x86_64` for Intel and AMD, `linux-arm64` for ARM, `macos-arm64` for Apple silicon, `macos-x86_64` for Intel Macs, `windows-x86_64` for Windows. The program is not signed by Apple, so macOS may ask you to allow it.
+
 ## 0.1.1 (2026-12-24)
 
 The networks are the same as in 0.1.0, and so is every sample they write.

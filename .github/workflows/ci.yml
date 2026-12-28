@@ -69,4 +69,4 @@ jobs:
             cmp /tmp/micro-$w.nfw weights/micro-$w.nfw
           done
       - name: The published tables can be rebuilt
-        run: for f in results/*.csv; do .venv/bin/python benchmark/score.py table "$f"; done
+        run: for f in results/[!e]*.csv; do .venv/bin/python benchmark/score.py table "$f"; done

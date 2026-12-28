@@ -1,7 +1,7 @@
 //! Matrix layout and activations. Adapted from a Rust port of Nearfield (Apache-2.0, see NOTICE).
 
 /// Rows are stored in tiles of 16 outputs, so one tile updates 16 independent sums.
-pub(crate) type Matrix<const IN: usize, const TILES: usize> = [[[i16; 16]; IN]; TILES];
+pub(crate) type Matrix<W, const IN: usize, const TILES: usize> = [[[W; 16]; IN]; TILES];
 
 #[inline(always)]
 fn mac(a: f32, b: f32, c: f32) -> f32 {

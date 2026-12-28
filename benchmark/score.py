@@ -44,10 +44,10 @@ def table(rows, vs="none", seed=7):
         pools = [np.arange(len(names))]
     picks = np.concatenate([rng.choice(p, (10000, len(p))) for p in pools], axis=1)
     print(f"{len(calls)} calls, {int(next(iter(scores.values()))[:, 0].sum())} words. Numbers are % of the caller's words.")
-    print(f"{'':12}{'error':>7}{'wrong':>7}{'missed':>7}{'extra':>7} | " + " ".join(f"{k:>6}" for k in order) + f" | error against {vs}")
+    print(f"{'':14}{'error':>7}{'wrong':>7}{'missed':>7}{'extra':>7} | " + " ".join(f"{k:>6}" for k in order) + f" | error against {vs}")
     for name, t in sorted(scores.items(), key=lambda kv: kv[1][:, 2:].sum()):
         n, bad = t[:, 0], t[:, 2:].sum(1)
-        line = f"{name:12}" + "".join(f"{100 * v.sum() / n.sum():7.2f}" for v in (bad, t[:, 2], t[:, 3], t[:, 4])) + " | "
+        line = f"{name:14}" + "".join(f"{100 * v.sum() / n.sum():7.2f}" for v in (bad, t[:, 2], t[:, 3], t[:, 4])) + " | "
         line += " ".join(f"{100 * bad[kinds == k].sum() / n[kinds == k].sum():6.1f}" for k in order)
         if vs in scores and name != vs:
             d = bad - scores[vs][:, 2:].sum(1)

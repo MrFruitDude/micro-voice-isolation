@@ -8,13 +8,53 @@ It is built for speech recognition, not for listening. It turns sound down and c
 
 ## Results
 
-**Which size?** In a real room with other people talking, use `micro-32`. The two larger networks are better on simulated calls but let more of the room through on real recordings. Fixing that is the current work.
+**Which size?** Use `micro-128` when other people may be talking. It is new in 0.2 and made the fewest errors on real meetings. `micro-32` is close behind there at a twelfth of the size, but only for callers close to the microphone. `micro-64` is still the 0.1 network and lets more of a real room through than either.
+
+### Real meetings
+
+459 clips (5.6 hours) of 102 people in real meetings, each recorded by the wearer's own headset microphone while others talk in the same room. Nobody in them is in the training data. The recognizer is Parakeet TDT 0.6B v2. Word error is the share of the wearer's words that it got wrong, missed or added. "Added" is mostly other people's speech. Lower is better.
+
+| | Word error | Wrong | Missed | Added | AMI | NOTSOFAR-1 |
+|---|---:|---:|---:|---:|---:|---:|
+| No filter | 72.4% | 5.8 | **2.9** | 63.7 | 66.1% | 84.3% |
+| micro-32 | 10.8% | 3.2 | 4.0 | 3.6 | 12.0% | 8.5% |
+| **micro-128** | **9.8%** | **3.0** | 4.0 | **2.8** | **10.4%** | 8.5% |
+
+`micro-128` is 1.05 points better than `micro-32` (95% interval 0.44 to 1.77). The whole lead comes from the AMI meetings.
+
+**How far to trust this.** These clips were a sealed test for the forerunner of this network, which had 9.9% and passed by a rule fixed in advance. That forerunner then turned out to shut off callers who sit back from the microphone, and was never released. The network here is the repaired one. The same clips helped to choose the repair, so for this network they are practice. [METHOD.md](METHOD.md#testing) has the details.
+
+**With nobody else talking**, 62 clips of 62 people: 6.7% with either network and without a filter. No difference is shown.
+
+### Echo and distance
+
+Made calls in nine measured rooms, with 150 callers and rooms that no version was trained or tuned on. Read speech, heard by Parakeet TDT 0.6B v2 sentence by sentence.
+
+| Word error | No filter | micro-32 | micro-128 |
+|---|---:|---:|---:|
+| Caller alone, 0.5 m from the microphone | **3.0%** | 7.3% | 3.3% |
+| Caller alone, 0.8 to 2 m | **4.3%** | 15.0% | 4.7% |
+| Caller alone, 2 to 6 m | **5.5%** | 16.7% | 5.6% |
+| Second person talking, 10 to 20 dB quieter | 32.5% | 23.2% | **13.9%** |
+
+**`micro-32` cuts callers off in rooms with echo.** Use it only with a headset or very close to the microphone.
+
+**Micro is not an echo canceller. Keep echo cancellation on.** This is how much of an assistant's voice still gets written down when it comes back through the caller's loudspeaker, in words of 100:
+
+| The assistant's voice, compared with the caller's | 6 dB quieter | 12 dB | 20 dB | 30 dB |
+|---|---:|---:|---:|---:|
+| Before the caller's first words, micro-32 | 90 | 83 | 64 | 14 |
+| Before the caller's first words, micro-128 | 100 | 100 | 96 | 3 |
+| After the caller has spoken, micro-32 | 74 | 27 | 3 | 0 |
+| After the caller has spoken, micro-128 | 57 | 30 | **12** | 0 |
+
+`micro-128` met nine of the ten conditions fixed before this test. It failed one: at 20 dB, after the caller has spoken, it lets through 8.5 more words of 100 than `micro-32` (95% interval 4.7 to 12.7). It was released all the same, because `micro-32` costs callers far more in the same rooms. The test had no echo canceller in it.
 
 ### Beside other open-source filters
 
 [![Bar charts of word error and processor load for Micro, eight other filters and no filter](assets/comparison.png)](COMPARISON.md)
 
-In 172 clips of real meetings with other people talking, `micro-32` was level with the best of the other open-source filters we tested, Nearfield Fast, at about a thousandth of its processor load. Each of the two led on one of the two sets of meetings. `micro-64` and `micro-128` did worse. [COMPARISON.md](COMPARISON.md) has the full tables, where Micro is weaker, and how to check it.
+In 172 clips of real meetings with other people talking, `micro-32` was level with the best of the other open-source filters we tested, Nearfield Fast, at about a thousandth of its processor load. Each of the two led on one of the two sets of meetings. The new `micro-128` is not in this comparison, because these clips helped to choose it. [COMPARISON.md](COMPARISON.md) has the full tables, where Micro is weaker, and how to check it.
 
 ### Real dinner parties
 
@@ -25,18 +65,20 @@ In 172 clips of real meetings with other people talking, `micro-32` was level wi
 | No filter | 102.4% | 6.8 | **1.8** | 93.8 |
 | **micro-32** | **19.5%** | **6.7** | 3.6 | **9.2** |
 | micro-64 | 33.3% | 6.7 | 3.2 | 23.4 |
-| micro-128 | 28.1% | 6.7 | 3.7 | 17.6 |
+| micro-128 of 0.1 | 28.1% | 6.7 | 3.7 | 17.6 |
 
-This is a small, uneven sample: seven sessions, and one of them holds 33 of the clips. It is enough to show that the larger networks do worse here, not by how much. In every clip the wearer speaks first, which a real call does not promise.
+This is a small, uneven sample: seven sessions, and one of them holds 33 of the clips. It is enough to show that the larger 0.1 networks do worse here, not by how much. The new `micro-128` was not scored with this recognizer. In every clip the wearer speaks first, which a real call does not promise.
 
 ### Simulated calls
+
+These tables are from version 0.1. They show the old `micro-128`, which is still in [v0.1.1](https://github.com/MrFruitDude/micro-voice-isolation/releases/tag/v0.1.1). On simulated calls no lead of the new one over `micro-32` is shown.
 
 **Held-out tests: 800 simulated calls each, with other people talking.** The speakers were never used in training or tuning, and each version was fixed before its calls were made. The two networks were tested on different calls and speakers, so compare each with its own "no filter" row.
 
 | | Word error | Wrong | Missed | Added |
 |---|---:|---:|---:|---:|
 | No filter, first set | 19.40% | 3.90 | **1.12** | 14.38 |
-| **micro-128** | **11.41%** | **3.71** | 1.28 | **6.42** |
+| **micro-128 of 0.1** | **11.41%** | **3.71** | 1.28 | **6.42** |
 | No filter, second set | 19.72% | 4.68 | **1.02** | 14.02 |
 | **micro-64** | **11.82%** | **4.47** | 1.10 | **6.26** |
 
@@ -44,7 +86,7 @@ Both differences are about 8 points (95% intervals 7.1 to 9.0 and 7.0 to 8.9).
 
 **Practice sets.** These were used to choose between versions, so expect them to flatter the result a little.
 
-| Word error | No filter | micro-32 | micro-64 | micro-128 |
+| Word error | No filter | micro-32 | micro-64 | micro-128 of 0.1 |
 |---|---:|---:|---:|---:|
 | 300 calls, other people talking | 16.01% | 11.46% | 9.75% | **9.51%** |
 | 320 calls, rougher voices | 23.75% | 18.88% | **16.38%** | **16.38%** |
@@ -54,7 +96,7 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 
 ### What it does not do
 
-- **It does not help when nobody else is talking.** On the 16 quiet and 16 noise-only calls in the mixed set, every version was slightly worse than no filter (quiet: 4.0 to 4.3% against 3.7%).
+- **It does not help when nobody else is talking, and it can cost a few words.** On 300 simulated calls with a lone caller, word error was 5.1% with `micro-128` and 5.5% with `micro-32`, against 3.9% without a filter. Most of that comes from a few calls where the gate shuts on the caller for a second or more. The 62 real clips above showed no such harm.
 - **It does not help in every crowd.** On the 16 crowd calls in that set it was also slightly worse (9.8 to 11.6% against 9.3%). On the three larger sets it helped in crowds.
 - **It does not recognize a particular person.** It goes by loudness and closeness. Someone equally near the microphone gets through.
 - **It is not proven on real phone or browser calls.** The real recordings above are meetings and dinner parties. The other calls are simulated from audiobook sentences.
@@ -65,11 +107,11 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 
 | | Parameters | File | CPU per live call, 100 ms packets | 20 ms packets |
 |---|---:|---:|---:|---:|
-| **`micro-32`**, start here | 16,816 | 36 KB | 0.03% of a core | 0.11% |
-| `micro-64` | 58,192 | 121 KB | 0.04% | 0.14% |
-| `micro-128` | 214,672 | 439 KB | 0.11% | 0.25% |
+| `micro-32`, smallest | 16,816 | 36 KB | 0.03% of a core | 0.09% |
+| `micro-64` | 58,192 | 121 KB | 0.05% | 0.12% |
+| **`micro-128`**, start here | 214,672 | 439 KB | 0.08% | 0.16% |
 
-One program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. The machine was busy, so read these as about right. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01%, 0.02% and 0.05% each with 100 calls on a thread. Delay is 48 ms for every size.
+One program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move by a tenth from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01% each for `micro-32` and 0.02% for `micro-64` with 100 calls on a thread. Delay is 48 ms for every size.
 
 ## Use it
 
@@ -77,7 +119,7 @@ Download the program for Linux, Mac or Windows from [Releases](https://github.co
 
 ```sh
 ffmpeg -v error -i call.wav -ar 16000 -ac 1 -f s16le - |
-  ./micro weights/micro-32.nfw |
+  ./micro weights/micro-128.nfw |
   ffmpeg -v error -ar 16000 -ac 1 -f s16le -i - filtered.wav
 ```
 
@@ -94,7 +136,7 @@ As a library, with one filter per microphone:
 ```rust
 use micro_voice_isolation::{Micro, Network, Settings};
 
-let network = Network::from_bytes(&std::fs::read("weights/micro-32.nfw")?)?; // share between calls
+let network = Network::from_bytes(&std::fs::read("weights/micro-128.nfw")?)?; // share between calls
 let settings = Settings::for_width(network.width());
 let mut filter = Micro::new(16_000, network.clone(), settings)?;
 filter.process(&packet, |samples| send(samples)); // any packet size

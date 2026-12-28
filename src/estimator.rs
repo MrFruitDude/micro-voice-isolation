@@ -3,7 +3,7 @@
 use crate::math::{Matrix, gru, sigmoid, tanh};
 use bytemuck::{Pod, Zeroable};
 use std::sync::Arc;
-use wide::{f32x8 as V, i16x8 as Narrow, i16x16 as Pair, i32x8 as Acc};
+use wide::{f32x8 as V, i8x16, i16x8 as Narrow, i16x16 as Pair, i32x8 as Acc};
 
 /// Shared, read-only weights. Load once and clone the `Arc` for every call.
 pub struct Network(Weights);
@@ -146,25 +146,71 @@ fn quantize<const N: usize>(x: &[f32; N], scale: f32) -> [i16; N] {
     q
 }
 
+/// How a weight is kept in memory. Files always hold 16 bits.
+trait Stored: Pod + Into<i64> {
+    fn widen(row: [Self; 16]) -> Pair;
+
+    /// Take over one tile of a file. Returns the factor by which each output's scale changes.
+    fn store<const IN: usize>(file: &[[i16; 16]; IN], tile: &mut [[Self; 16]; IN]) -> [f32; 16];
+}
+
+impl Stored for i16 {
+    #[inline(always)]
+    fn widen(row: [Self; 16]) -> Pair {
+        Pair::from_array(row)
+    }
+
+    fn store<const IN: usize>(file: &[[i16; 16]; IN], tile: &mut [[Self; 16]; IN]) -> [f32; 16] {
+        *tile = *file;
+        [1.; 16]
+    }
+}
+
+/// Half the memory to read on every step, for a network that was trained with weights this coarse.
+impl Stored for i8 {
+    #[inline(always)]
+    fn widen(row: [Self; 16]) -> Pair {
+        Pair::from_i8x16(i8x16::from_array(row))
+    }
+
+    fn store<const IN: usize>(file: &[[i16; 16]; IN], tile: &mut [[Self; 16]; IN]) -> [f32; 16] {
+        // Two rows hold two inputs for each of the 16 outputs: eight outputs in the first row, eight in the second.
+        let output = |row: usize, column: usize| row % 2 * 8 + column / 2;
+        let mut largest = [1f32; 16];
+        for (r, row) in file.iter().enumerate() {
+            for (c, &v) in row.iter().enumerate() {
+                let top = &mut largest[output(r, c)];
+                *top = top.max(f32::from(v).abs());
+            }
+        }
+        for (r, (row, dst)) in file.iter().zip(tile).enumerate() {
+            for (c, (&v, w)) in row.iter().zip(dst).enumerate() {
+                *w = (f32::from(v) * 127. / largest[output(r, c)]).round() as i8;
+            }
+        }
+        largest.map(|top| top / 127.)
+    }
+}
+
 /// The sums of `G` tiles, side by side. Memory is the slow part: a live call mostly finds its weights in no cache.
 #[inline(always)]
-fn dot<const N: usize, const G: usize>(q: &[i16; N], tiles: &[[[i16; 16]; N]; G]) -> [[Acc; 2]; G] {
+fn dot<W: Stored, const N: usize, const G: usize>(q: &[i16; N], tiles: &[[[W; 16]; N]; G]) -> [[Acc; 2]; G] {
     let mut acc = [[Acc::ZERO; 2]; G];
     let tiles = tiles.each_ref().map(|t| t.as_chunks::<2>().0);
     for (i, pair) in q.as_chunks::<2>().0.iter().enumerate() {
         let lanes: Pair = bytemuck::cast(Acc::splat(bytemuck::cast(*pair)));
         for (sum, rows) in acc.iter_mut().zip(tiles) {
-            sum[0] += Pair::from_array(rows[i][0]).dot(lanes);
-            sum[1] += Pair::from_array(rows[i][1]).dot(lanes);
+            sum[0] += W::widen(rows[i][0]).dot(lanes);
+            sum[1] += W::widen(rows[i][1]).dot(lanes);
         }
     }
     acc
 }
 
 #[inline(always)]
-fn linear<const N: usize, const T: usize, const O: usize>(
+fn linear<W: Stored, const N: usize, const T: usize, const O: usize>(
     q: &[i16; N],
-    matrix: &Matrix<N, T>,
+    matrix: &Matrix<W, N, T>,
     unscale: &[f32; O],
     bias: &[f32; O],
 ) -> [f32; O] {
@@ -216,14 +262,27 @@ impl Reader<'_> {
         self.finite &= out.iter().all(|v| v.is_finite());
     }
 
-    fn matrix<const IN: usize, const TILES: usize>(&mut self, out: &mut Matrix<IN, TILES>) {
-        self.fill(out.as_flattened_mut().as_flattened_mut());
+    /// A matrix and the scale of each of its outputs.
+    fn matrix<W: Stored, const IN: usize, const TILES: usize>(
+        &mut self,
+        out: &mut Matrix<W, IN, TILES>,
+        scales: &mut [f32],
+    ) {
+        let mut file = [[0; 16]; IN];
+        let factors = out.each_mut().map(|tile| {
+            self.fill(file.as_flattened_mut());
+            W::store(&file, tile)
+        });
+        self.numbers(scales);
+        for (scale, factor) in scales.iter_mut().zip(factors.as_flattened()) {
+            *scale *= factor;
+        }
     }
 }
 
 /// Every output's weights must fit a 32-bit sum for any 16-bit input, including partial sums.
 #[cfg(test)]
-fn bounded<const IN: usize, const TILES: usize>(matrix: &Matrix<IN, TILES>) -> bool {
+fn bounded<W: Stored, const IN: usize, const TILES: usize>(matrix: &Matrix<W, IN, TILES>) -> bool {
     matrix.iter().all(|tile| {
         (0..16).all(|column| {
             let lane = column % 8 * 2;
@@ -232,7 +291,7 @@ fn bounded<const IN: usize, const TILES: usize>(matrix: &Matrix<IN, TILES>) -> b
                 .0
                 .iter()
                 .flat_map(|pair| &pair[column / 8][lane..lane + 2])
-                .map(|&v| i64::from(v).abs())
+                .map(|&v| v.into().abs())
                 .sum();
             sum * 32768 <= i64::from(i32::MAX)
         })
@@ -241,21 +300,22 @@ fn bounded<const IN: usize, const TILES: usize>(matrix: &Matrix<IN, TILES>) -> b
 
 // Array lengths cannot depend on a generic width in stable Rust, so each width is its own module.
 macro_rules! width {
-    ($name:ident, $h:literal) => {
+    ($name:ident, $h:literal, $weight:ty) => {
         mod $name {
             use super::*;
 
             const H: usize = $h;
             const H3: usize = 3 * H;
-            pub(super) const BYTES: usize = size_of::<Parameters>();
+            /// Of the file: 16-bit weights, then a scale and an offset for every output.
+            pub(super) const BYTES: usize = 2 * (80 * H + 4 * H * H3 + H3 * 16) + 8 * (H + 4 * H3 + 16);
 
             #[repr(C)]
             #[derive(Clone, Copy, Zeroable)]
             struct Layer {
-                input: Matrix<H, { H3 / 16 }>,
+                input: Matrix<$weight, H, { H3 / 16 }>,
                 input_scale: [f32; H3],
                 input_bias: [f32; H3],
-                recurrent: Matrix<H, { H3 / 16 }>,
+                recurrent: Matrix<$weight, H, { H3 / 16 }>,
                 recurrent_scale: [f32; H3],
                 recurrent_bias: [f32; H3],
             }
@@ -263,12 +323,12 @@ macro_rules! width {
             #[repr(C, align(64))]
             #[derive(Clone, Copy, Zeroable)]
             pub(super) struct Parameters {
-                embedding: Matrix<80, { H / 16 }>,
+                embedding: Matrix<$weight, 80, { H / 16 }>,
                 embedding_scale: [f32; H],
                 bias: [f32; H],
                 first: Layer,
                 second: Layer,
-                head: Matrix<H3, 1>,
+                head: Matrix<$weight, H3, 1>,
                 head_scale: [f32; 16],
                 offset: [f32; 16],
             }
@@ -280,19 +340,15 @@ macro_rules! width {
                         rest: bytes,
                         finite: true,
                     };
-                    r.matrix(&mut p.embedding);
-                    r.numbers(&mut p.embedding_scale);
+                    r.matrix(&mut p.embedding, &mut p.embedding_scale);
                     r.numbers(&mut p.bias);
                     for layer in [&mut p.first, &mut p.second] {
-                        r.matrix(&mut layer.input);
-                        r.numbers(&mut layer.input_scale);
+                        r.matrix(&mut layer.input, &mut layer.input_scale);
                         r.numbers(&mut layer.input_bias);
-                        r.matrix(&mut layer.recurrent);
-                        r.numbers(&mut layer.recurrent_scale);
+                        r.matrix(&mut layer.recurrent, &mut layer.recurrent_scale);
                         r.numbers(&mut layer.recurrent_bias);
                     }
-                    r.matrix(&mut p.head);
-                    r.numbers(&mut p.head_scale);
+                    r.matrix(&mut p.head, &mut p.head_scale);
                     r.numbers(&mut p.offset);
                     assert!(r.rest.is_empty());
                     r.finite.then_some(p)
@@ -351,9 +407,9 @@ macro_rules! width {
         }
     };
 }
-width!(w32, 32);
-width!(w64, 64);
-width!(w128, 128);
+width!(w32, 32, i16);
+width!(w64, 64, i16);
+width!(w128, 128, i8);
 
 #[cfg(test)]
 mod tests {

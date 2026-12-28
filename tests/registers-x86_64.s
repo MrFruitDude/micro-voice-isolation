@@ -44,7 +44,7 @@ _registers_changed:
 registers_changed:
 .endif
     GENERAL SAVE
-    sub     rsp, 56 + LONG_REGISTERS + (LONG_REGISTERS / 20)    // The last term is 8 on Windows, which pushes 8.
+    sub     rsp, 56 + LONG_REGISTERS                    // The stack is aligned to 16 now, after 6 pushes or 8.
 .ifdef COFF
 .irp n, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
     movups  [rsp + 48 + 16 * (\n - 6)], xmm\n
@@ -53,8 +53,8 @@ registers_changed:
     mov     rcx, rdx
     mov     rdx, r8
     mov     r8, r9
-    mov     r9, [rsp + 56 + 168 + 64 + 40]
-    mov     r10, [rsp + 56 + 168 + 64 + 48]
+    mov     r9, [rsp + 56 + LONG_REGISTERS + 64 + 40]
+    mov     r10, [rsp + 56 + LONG_REGISTERS + 64 + 48]
     mov     [rsp + 32], r10
 .else
     mov     rax, rdi
@@ -94,7 +94,7 @@ registers_changed:
     movups  xmm\n, [rsp + 48 + 16 * (\n - 6)]
 .endr
 .endif
-    add     rsp, 56 + LONG_REGISTERS + (LONG_REGISTERS / 20)
+    add     rsp, 56 + LONG_REGISTERS
 .ifdef COFF
     pop     rsi
     pop     rdi

@@ -1,15 +1,15 @@
-name: Release
+name: Assembly release
 
-# Push a tag such as v0.2.0 to release it. See RELEASING.md.
+# Push a tag such as asm-v0.1.0 to release it. See RELEASING.md. The Rust version on main has its own pipeline and v* tags.
 on:
   push:
-    tags: ["v*"]
+    tags: ["asm-v*"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: assembly-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -23,12 +23,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: scripts/release-notes.sh "$GITHUB_REF_NAME"
-      - name: The tag is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: The tag is on the assembly branch
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/assembly
 
   ci:
     needs: check
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/assembly-ci.yml
 
   package:
     name: Test Apple silicon and package all five
@@ -100,6 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           scripts/release-notes.sh "$GITHUB_REF_NAME" >notes.md
-          # Drafted first, so nobody sees a release with files missing.
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          # Drafted first, so nobody sees a release with files missing. "Latest" stays with the Rust version.
+          gh release create "$GITHUB_REF_NAME" --draft --latest=false --verify-tag \
+            --title "Assembly ${GITHUB_REF_NAME#asm-}" --notes-file notes.md dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false

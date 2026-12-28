@@ -1,9 +1,10 @@
-name: CI
+name: Assembly CI
 
 on:
   push:
-    branches: [main]
+    branches: [assembly]
   pull_request:
+    branches: [assembly]
   workflow_call:
 
 permissions:

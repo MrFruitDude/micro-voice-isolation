@@ -2,7 +2,9 @@
 
 New weights always get a new version number. Scores belong to the weights and settings they were measured with.
 
-## Unreleased: the assembly branch
+## asm-v0.1.0 (unreleased)
+
+The first release of the assembly version. It has its own numbers, apart from those of the Rust version below.
 
 The filter and the program are now assembly: one version for ARM and one for Intel and AMD. The networks are the same. All five downloads now write exactly the same samples, those of 0.2.0 on a Mac with Apple silicon. Before, the Intel and AMD version for Linux could differ by a few steps out of 32,768 (at most 5 in our 540 test runs).
 
@@ -11,6 +13,8 @@ The filter and the program are now assembly: one version for ARM and one for Int
 - **One Linux file again.** `micro-v3` is gone, because there is no slower build beside it.
 - The library has a C interface in place of the Rust one, and every download holds it as `libmicro.a`. The caller keeps the network until the last filter is gone. Rust used to see to that.
 - The tests are in Python and need nothing installed.
+
+**Which file to download:** `linux-x86_64` for Intel and AMD, `linux-arm64` for ARM, `macos-arm64` for Apple silicon, `macos-x86_64` for Intel Macs, `windows-x86_64` for Windows. The program is not signed by Apple, so macOS may ask you to allow it.
 
 ## 0.2.0 (2026-12-28)
 

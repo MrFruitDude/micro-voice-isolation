@@ -1,6 +1,6 @@
 # Micro voice isolation
 
-[![CI](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml/badge.svg)](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/MrFruitDude/micro-voice-isolation)](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest)
+[![CI](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/assembly-ci.yml/badge.svg?branch=assembly)](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/assembly-ci.yml) [![Release](https://img.shields.io/github/v/release/MrFruitDude/micro-voice-isolation?filter=asm-v*)](https://github.com/MrFruitDude/micro-voice-isolation/releases?q=asm-v)
 
 A tiny streaming filter for voice calls, written entirely in assembly, for Linux, Mac and Windows. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
 
@@ -125,6 +125,8 @@ One program per call on an Apple M4 Max, with audio arriving at the speed of spe
 Measure your own machine with `benchmark/speed.py`, on a Mac or on Linux.
 
 ## Use it
+
+Download a program whose release begins with `asm-` from [Releases](https://github.com/MrFruitDude/micro-voice-isolation/releases?q=asm-v). The networks are included. The releases without `asm-` are the Rust version, from the branch [`main`](https://github.com/MrFruitDude/micro-voice-isolation/tree/main).
 
 | | Runs on |
 |---|---|

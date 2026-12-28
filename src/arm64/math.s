@@ -2,7 +2,9 @@
 // Every rounding is the one the scored filters made: a fused multiply-add stands only where the Rust version had one,
 // so the two write the same samples.
 
-.section __TEXT,__const
+.include "arm64/platform.inc"
+
+READ_ONLY
 .p2align 4
 activation:
     .long 0x41100000, 0xc1100000                        // 9, -9: beyond them tanh is 1
@@ -17,8 +19,7 @@ state_scale:
 
 // The constants stay in v18 to v31 for a whole loop.
 .macro ACTIVATION_CONSTANTS
-    adrp    x9, activation@PAGE
-    add     x9, x9, activation@PAGEOFF
+    ADDRESS x9, activation
     ld4r    {v18.4s, v19.4s, v20.4s, v21.4s}, [x9], #16
     ld4r    {v22.4s, v23.4s, v24.4s, v25.4s}, [x9], #16
     ld4r    {v26.4s, v27.4s, v28.4s, v29.4s}, [x9], #16
@@ -60,9 +61,7 @@ state_scale:
 .endm
 
 // void micro_tanh(float *x, size_t n): in place, n a multiple of 4.
-.globl _micro_tanh
-.p2align 4
-_micro_tanh:
+EXPORT micro_tanh
     ACTIVATION_CONSTANTS
 1:  ldr     q0, [x0]
     TANH    v0
@@ -72,9 +71,7 @@ _micro_tanh:
     ret
 
 // void micro_sigmoid(float *x, size_t n): in place, n a multiple of 4.
-.globl _micro_sigmoid
-.p2align 4
-_micro_sigmoid:
+EXPORT micro_sigmoid
     ACTIVATION_CONSTANTS
 1:  ldr     q0, [x0]
     SIGMOID v0
@@ -84,9 +81,7 @@ _micro_sigmoid:
     ret
 
 // void micro_quantize(const float *x, int16_t *q, size_t n, float scale): n a multiple of 8.
-.globl _micro_quantize
-.p2align 4
-_micro_quantize:
+EXPORT micro_quantize
 1:  ldp     q1, q2, [x0], #32
     fmul    v1.4s, v1.4s, v0.s[0]
     fmul    v2.4s, v2.4s, v0.s[0]
@@ -101,12 +96,9 @@ _micro_quantize:
 
 // void micro_gru(int16_t *h, const float *wx, const float *rh, size_t n)
 // The reset gate applies after the recurrent product. wx and rh hold n numbers each for update, reset and new.
-.globl _micro_gru
-.p2align 4
-_micro_gru:
+EXPORT micro_gru
     ACTIVATION_CONSTANTS
-    adrp    x9, state_scale@PAGE
-    ldr     d17, [x9, state_scale@PAGEOFF]
+    LOAD    d17, x9, state_scale
     lsl     x4, x3, #2
     lsl     x5, x3, #3
 1:  ldr     q0, [x1]

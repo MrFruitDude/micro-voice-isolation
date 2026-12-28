@@ -2,12 +2,12 @@
 // 32-bit arithmetic, so many are one step away from the nearest value of the formula. tests/test_micro.py checks them
 // against the formulas.
 
-.section __TEXT,__const
+.include "platform.inc"
+
+READ_ONLY
 
 // window[i] = (0.25 + 0.75 sin((i + 0.5) pi / 256)) / 32768, for 256 points.
-.globl _micro_window
-.p2align 6
-_micro_window:
+TABLE micro_window
     .long 0x37025b2f, 0x37071175, 0x370bc775, 0x37107d01, 0x371531ea, 0x3719e602, 0x371e991a, 0x37234b04
     .long 0x3727fb93, 0x372caa96, 0x373157e1, 0x37360344, 0x373aac93, 0x373f539f, 0x3743f839, 0x37489a35
     .long 0x374d3964, 0x3751d599, 0x37566ea6, 0x375b045f, 0x375f9694, 0x3764251b, 0x3768afc5, 0x376d3666
@@ -43,9 +43,7 @@ _micro_window:
 
 // Turns between the first pass's two halves: for i = 1 to 7 and s = 1 to 3, cos and sin of 2 pi s i / 32, then two
 // unused numbers. Rows 1 to 4 hold the sine with its sign changed. See JOIN in spectrum.s.
-.globl _micro_inner
-.p2align 6
-_micro_inner:
+TABLE micro_inner
     .long 0x3f7b14be, 0xbe47c5c2, 0x3f6c835e, 0xbec3ef16, 0x3f54db31, 0xbf0e39da, 0x00000000, 0x00000000  // i = 1
     .long 0x3f6c835e, 0xbec3ef16, 0x3f3504f3, 0xbf3504f3, 0x3ec3ef15, 0xbf6c835e, 0x00000000, 0x00000000  // i = 2
     .long 0x3f54db31, 0xbf0e39da, 0x3ec3ef15, 0xbf6c835e, 0xbe47c5c2, 0xbf7b14be, 0x00000000, 0x00000000  // i = 3
@@ -56,9 +54,7 @@ _micro_inner:
 
 // Turns between the passes. For m = 0 to 3, then k = 0 or 4, then j = 1 to 7: four cosines and four sines of
 // 2 pi j (8 m + k + lane) / 256.
-.globl _micro_outer
-.p2align 6
-_micro_outer:
+TABLE micro_outer
     .long 0x3f800000, 0x3f7fec43, 0x3f7fb10f, 0x3f7f4e6d, 0x00000000, 0x3cc90ab0, 0x3d48fb30, 0x3d96a905
     .long 0x3f800000, 0x3f7fb10f, 0x3f7ec46d, 0x3f7d3aac, 0x00000000, 0x3d48fb30, 0x3dc8bd36, 0x3e164083
     .long 0x3f800000, 0x3f7f4e6d, 0x3f7d3aac, 0x3f79c79d, 0x00000000, 0x3d96a905, 0x3e164083, 0x3e605c13
@@ -118,9 +114,7 @@ _micro_outer:
 
 // What each of the 8 band gains adds to the 4 taps of the symmetric filter: the band's cosines, integrated over 64
 // frequencies and tapered by 1, 0.88, 0.60, 0.30. One block of 8 rows for each of 8, 16, 24, 32, 44.1 and 48 kHz.
-.globl _micro_basis
-.p2align 6
-_micro_basis:
+TABLE micro_basis
     .long 0x3e800000, 0x3e4ad7f7, 0x3dc3a5ef, 0x3cb88d30  // 8 kHz, band 0
     .long 0x3e800000, 0x3da80a8a, 0xbdc3a5f0, 0xbd5ec5fb  // 8 kHz, band 1
     .long 0x3e800000, 0xbda80a8a, 0xbdc3a5ef, 0x3d5ec5fc  // 8 kHz, band 2

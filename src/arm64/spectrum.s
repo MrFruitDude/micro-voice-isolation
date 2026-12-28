@@ -1,7 +1,9 @@
 // A fixed, analysis-only 256-point transform. The first pass works on eight interleaved sequences of 32 real points,
 // four at a time. After the transpose each lane is a bin.
 
-.section __TEXT,__const
+.include "arm64/platform.inc"
+
+READ_ONLY
 .p2align 4
 thirds:         .long 0x3eaaaaab, 0x3e2aaaab, 0x3f3504f3, 0         // 1/3, 1/6, 1/sqrt(2)
 five_or_six:    .short -1, -1, -1, -1, -1, 0, 0, 0                  // Masks for 44.1 kHz.
@@ -115,18 +117,14 @@ five_or_six:    .short -1, -1, -1, -1, -1, 0, 0, 0                  // Masks for
 // n is one block of 32 ms: 256, 512, 768, 1024, 1411 or 1536 samples. At 1411 it may read 4 bytes past the end.
 // Samples stay in PCM units until the window. The transform sees the average of each 125 us, while the synthesis
 // filter works on the original samples.
-.globl _micro_power
-.p2align 4
-_micro_power:
+EXPORT micro_power
     stp     d8, d9, [sp, #-64]!
     stp     d10, d11, [sp, #16]
     stp     d12, d13, [sp, #32]
     stp     d14, d15, [sp, #48]
     sub     sp, sp, #SIZE
-    adrp    x4, _micro_window@PAGE
-    add     x4, x4, _micro_window@PAGEOFF
-    adrp    x9, thirds@PAGE
-    ldr     q7, [x9, thirds@PAGEOFF]
+    ADDRESS x4, micro_window
+    LOAD    q7, x9, thirds
     add     x5, sp, #TIME
     mov     w3, #32
     cmp     x1, #512
@@ -142,8 +140,7 @@ _micro_power:
 
     // A 44.1 kHz block does not hold a whole number of samples per 125 us. Point k averages samples
     // floor(k n / 256) up to floor((k + 1) n / 256), which are 5 or 6.
-    adrp    x9, five_or_six@PAGE
-    add     x9, x9, five_or_six@PAGEOFF
+    ADDRESS x9, five_or_six
     mov     x10, #0                                     // k n
     mov     x11, #0                                     // where this point starts
     mov     w3, #256
@@ -237,8 +234,7 @@ window_6:
 
 // Each lane is a sequence of its own here, so lanes 0 to 3 go through this pass first and then lanes 4 to 7.
 first_pass:
-    adrp    x9, thirds@PAGE
-    ldr     q8, [x9, thirds@PAGEOFF]                    // 1/sqrt(2) in lane 2
+    LOAD    q8, x9, thirds                    // 1/sqrt(2) in lane 2
     add     x5, sp, #TIME
     add     x7, sp, #FREQ
     mov     w3, #2
@@ -287,8 +283,7 @@ first_half:
 
     // Join them into 32 points for each lane.
     add     x6, sp, #PARTS
-    adrp    x8, _micro_inner@PAGE
-    add     x8, x8, _micro_inner@PAGEOFF
+    ADDRESS x8, micro_inner
     movi    v5.4s, #0
     ldr     q0, [x6]
     ldr     q1, [x6, #128]
@@ -335,8 +330,7 @@ first_half:
 
     // Second pass: 8 points across the lanes, for four bins at a time. Only the lower half of the bins is needed.
     add     x7, sp, #FREQ
-    adrp    x8, _micro_outer@PAGE
-    add     x8, x8, _micro_outer@PAGEOFF
+    ADDRESS x8, micro_outer
     dup     v19.4s, v8.s[2]
     mov     w3, #8
     mov     x9, #128

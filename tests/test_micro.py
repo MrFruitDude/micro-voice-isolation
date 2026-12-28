@@ -1,19 +1,26 @@
-"""Tests for the assembly, through the library and through the program: make test. Needs only Python's standard library."""
+"""Tests for the assembly, through the library and through the program: make test. Needs only Python's standard library.
+
+MICRO_BUILD names the folder of the build to test, if it is not build/.
+"""
 
 import array
 import ctypes as C
 import math
+import os
 import pathlib
 import re
 import struct
 import subprocess
+import tempfile
 import threading
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RATES = [8000, 16000, 24000, 32000, 44100, 48000]
 WIDTHS = [32, 64, 128]
-LIB = C.CDLL(str(ROOT / "build/libmicro.dylib"))
+BUILD = (ROOT / os.environ.get("MICRO_BUILD", "build")).resolve()
+LIB = C.CDLL(str(BUILD / "micro-test.so"))
+PROGRAM = str(BUILD / ("micro.exe" if os.name == "nt" else "micro"))
 EMIT = C.CFUNCTYPE(None, C.c_void_p, C.c_void_p, C.c_size_t)
 
 
@@ -91,7 +98,7 @@ def signal(n):
 
 def table(name):
     """The numbers of one table in src/tables.s."""
-    text = (ROOT / "src/tables.s").read_text().split(f"\n_micro_{name}:")[1].split(".globl")[0]
+    text = (ROOT / "src/tables.s").read_text(encoding="utf-8").split(f"\nTABLE micro_{name}\n")[1].split("TABLE")[0]
     numbers = [int(x, 16) for line in text.splitlines() for x in re.findall(r"0x[0-9a-f]{8}", line.split("//")[0])]
     return struct.unpack(f"<{len(numbers)}f", struct.pack(f"<{len(numbers)}I", *numbers))
 
@@ -236,7 +243,7 @@ class Test(unittest.TestCase):
             self.assertLess(max(abs(a - exact(b)) for a, b in zip(data, inputs)), bound)
 
     def test_registers_are_kept(self):
-        """Callers keep values in x19 to x28 and d8 to d15 across a call. No compiler checks that here."""
+        """Callers keep values in some registers across a call. No compiler checks that here."""
         changed = LIB.registers_changed
         changed.restype = C.c_long
         address = lambda f: C.cast(f, P)
@@ -259,7 +266,7 @@ class Test(unittest.TestCase):
         call = (ROOT / "tests/data/call.pcm").read_bytes()[:200_000]
         for rate, sizes in ((16000, [1, 2, 3, 639, 1025, 8191, 8193]), (48000, [3071, 8192, 8191, 1])):
             want = Filter(32, rate).run(array.array("h", call), 1600)
-            command = [ROOT / "build/micro", ROOT / "weights/micro-32.nfw", f"rate={rate}"]
+            command = [PROGRAM, ROOT / "weights/micro-32.nfw", f"rate={rate}"]
             child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
             got = []
             reader = threading.Thread(target=lambda: got.append(child.stdout.read()))
@@ -275,6 +282,13 @@ class Test(unittest.TestCase):
             self.assertEqual(child.wait(), 0)
             self.assertTrue(got[0] == want)
 
+    def test_any_file_name_works(self):
+        with tempfile.TemporaryDirectory() as folder:
+            name = pathlib.Path(folder) / "r\u00e9seau \u58f0.nfw"
+            name.write_bytes(weights(32))
+            p = subprocess.run([PROGRAM, str(name)], input=bytes(2000), capture_output=True)
+            self.assertEqual((p.returncode, p.stdout, p.stderr), (0, bytes(2000), b""))
+
     def test_program_reports_errors(self):
         good = str(ROOT / "weights/micro-32.nfw")
         for arguments, words in [
@@ -288,7 +302,7 @@ class Test(unittest.TestCase):
             ([good, "mask="], "unknown argument"),
             ([good, "volume=1"], "unknown argument"),
         ]:
-            p = subprocess.run([ROOT / "build/micro", *arguments], input=b"", capture_output=True)
+            p = subprocess.run([PROGRAM, *arguments], input=b"", capture_output=True)
             self.assertEqual((p.returncode, p.stdout), (1, b""), arguments)
             self.assertIn(words, p.stderr.decode())
 

@@ -6,7 +6,9 @@
 .equ EINTR, 4
 .equ SIGPIPE, 13
 
-.section __TEXT,__const
+.include "arm64/platform.inc"
+
+READ_ONLY
 usage:          .asciz "usage: micro WEIGHTS [rate=16000] [mask=0.95] <in.pcm >out.pcm"
 unknown:        .asciz "unknown argument"
 prefix:         .asciz "micro: "
@@ -17,26 +19,21 @@ mask_key:       .asciz "mask="
 standard_in:    .asciz "standard input"
 standard_out:   .asciz "standard output"
 
-.zerofill __DATA,__bss,samples,READ_BYTES,4
-.zerofill __DATA,__bss,ready,READY_BYTES,4
-.zerofill __DATA,__bss,ready_end,8,3
+ZEROED samples, READ_BYTES, 4
+ZEROED ready, READY_BYTES, 4
+ZEROED ready_end, 8, 3
 
 .text
-
-.macro ADDRESS register, name
-    adrp    \register, \name\()@PAGE
-    add     \register, \register, \name\()@PAGEOFF
-.endm
 
 // Calls read or write with x20, x21, x22 until no signal interrupts it. Leaves the result in x0 and its flags.
 .macro PATIENTLY function
 77: mov     w0, w20
     mov     x1, x21
     mov     x2, x22
-    bl      \function
+    CALL_C  \function
     cmp     x0, #0
     b.ge    78f
-    bl      ___error
+    CALL_ERRNO
     ldr     w9, [x0]
     cmp     w9, #EINTR
     b.eq    77b
@@ -47,9 +44,7 @@ standard_out:   .asciz "standard output"
 
 // x19 filter, x23 odd bytes held, x24 where the end of what is ready is kept, x25 weights, x26 network, x27 arguments left, x28 next
 // argument. On the stack: the two pointers that come back from the library and the settings.
-.globl _main
-.p2align 4
-_main:
+EXPORT main
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
     sub     sp, sp, #64
@@ -62,12 +57,12 @@ _main:
     // A write to a reader that has gone is an error to report, not a signal.
     mov     w0, #SIGPIPE
     mov     x1, #1
-    bl      _signal
+    CALL_C  signal
 
     ldr     x25, [x28, #8]
     mov     x0, x25
     mov     w1, #0
-    bl      _open
+    CALL_C  open
     mov     w20, w0
     cmp     w0, #0
     b.lt    fail_weights
@@ -75,31 +70,31 @@ _main:
     movk    x0, #(LARGEST_FILE >> 16), lsl #16
     add     x0, x0, #1                                  // One byte more than any network has shows a file is too long.
     mov     x22, x0
-    bl      _malloc
+    CALL_C  malloc
     cbz     x0, fail_weights
     mov     x21, x0
     mov     x26, x0
-1:  PATIENTLY _read
+1:  PATIENTLY read
     b.lt    fail_weights
     b.eq    2f
     add     x21, x21, x0
     subs    x22, x22, x0
     b.ne    1b
 2:  mov     w0, w20
-    bl      _close
+    CALL_C  close
     mov     x0, sp
     mov     x1, x26
     sub     x2, x21, x26
-    bl      _micro_network_load
+    bl      micro_network_load
     cbnz    w0, fail_network
     mov     x0, x26
-    bl      _free
+    CALL_C  free
     ldr     x26, [sp]
     mov     x0, x26
-    bl      _micro_network_width
+    bl      micro_network_width
     mov     w1, w0
     add     x0, sp, #16
-    bl      _micro_settings
+    bl      micro_settings
 
     mov     w20, #16000
     add     x28, x28, #16
@@ -110,7 +105,7 @@ _main:
     mov     x0, x25
     ADDRESS x1, rate_key
     mov     x2, #5
-    bl      _strncmp
+    CALL_C  strncmp
     cbnz    w0, 4f
     ldrb    w9, [x25, #5]                               // A number starts with a digit. The library allows more.
     sub     w9, w9, #'0'
@@ -119,7 +114,7 @@ _main:
     add     x0, x25, #5
     add     x1, sp, #8
     mov     w2, #10
-    bl      _strtoul
+    CALL_C  strtoul
     ldr     x9, [sp, #8]
     ldrb    w9, [x9]
     cbnz    w9, fail_argument
@@ -130,14 +125,14 @@ _main:
 4:  mov     x0, x25
     ADDRESS x1, mask_key
     mov     x2, #5
-    bl      _strncmp
+    CALL_C  strncmp
     cbnz    w0, fail_argument
     ldrb    w9, [x25, #5]
     cmp     w9, #' '
     b.ls    fail_argument
     add     x0, x25, #5
     add     x1, sp, #8
-    bl      _strtof
+    CALL_C  strtof
     ldr     x9, [sp, #8]
     ldrb    w9, [x9]
     cbnz    w9, fail_argument
@@ -148,7 +143,7 @@ _main:
     mov     x1, x26
     mov     w2, w20
     add     x3, sp, #16
-    bl      _micro_new
+    bl      micro_new
     cbnz    w0, fail_filter
     ldr     x19, [sp, #8]
     mov     x23, #0
@@ -164,7 +159,7 @@ listen:
     add     x21, x25, x23
     mov     x22, #READ_BYTES
     sub     x22, x22, x23
-    PATIENTLY _read
+    PATIENTLY read
     b.lt    fail_input
     b.eq    1f
     add     x27, x23, x0                                // bytes here
@@ -173,7 +168,7 @@ listen:
     lsr     x2, x27, #1
     ADDRESS x3, gather
     mov     x4, x24
-    bl      _micro_process
+    bl      micro_process
     and     x23, x27, #1
     cbz     x23, 2f
     add     x9, x25, x27
@@ -184,7 +179,7 @@ listen:
 1:  mov     x0, x19
     ADDRESS x1, gather
     mov     x2, x24
-    bl      _micro_finish
+    bl      micro_finish
     bl      send
     mov     w0, #0
     mov     sp, x29
@@ -199,7 +194,7 @@ gather:
     lsl     x2, x2, #1
     add     x10, x0, x2
     str     x10, [x9]
-    b       _memcpy
+    JUMP_C  memcpy
 
 // One write for everything a read made ready, so a live listener waits for nothing and wakes once.
 .p2align 4
@@ -210,7 +205,7 @@ send:
     ldr     x9, [x24]
     subs    x22, x9, x21
     b.eq    2f
-1:  PATIENTLY _write
+1:  PATIENTLY write
     b.lt    fail_output
     add     x21, x21, x0
     subs    x22, x22, x0
@@ -229,19 +224,19 @@ fail_output:
     b       fail_system
 fail_weights:
 fail_system:
-    bl      ___error
+    CALL_ERRNO
     ldr     w0, [x0]
-    bl      _strerror
+    CALL_C  strerror
     mov     x1, x0
     mov     x0, x25
     b       fail
 fail_network:
-    bl      _micro_error
+    bl      micro_error
     mov     x1, x0
     mov     x0, x25
     b       fail
 fail_filter:
-    bl      _micro_error
+    bl      micro_error
     mov     x1, x0
     mov     x0, #0
     b       fail
@@ -263,15 +258,15 @@ fail:
     ADDRESS x0, newline
     bl      say
     mov     w0, #1
-    bl      _exit
+    CALL_C  exit
 
 say:
     stp     x29, x30, [sp, #-32]!
     str     x0, [sp, #16]
-    bl      _strlen
+    CALL_C  strlen
     mov     x2, x0
     ldr     x1, [sp, #16]
     mov     w0, #2
-    bl      _write
+    CALL_C  write
     ldp     x29, x30, [sp], #32
     ret

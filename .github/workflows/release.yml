@@ -30,40 +30,45 @@ jobs:
     needs: check
     uses: ./.github/workflows/ci.yml
 
-  build:
-    name: Build macos-arm64
-    needs: check
+  package:
+    name: Test Apple silicon and package all five
+    needs: ci
     runs-on: macos-15
     timeout-minutes: 20
-    env:
-      NAME: micro-voice-isolation-${{ github.ref_name }}-macos-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make test
+      - run: make B=build/macos-arm64 test
+      - name: The other four, as CI built and tested them
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: built-*
+          path: build
+          merge-multiple: true
       - name: Package
         run: |
-          mkdir -p "dist/$NAME/weights"
-          cp build/micro build/libmicro.a README.md METHOD.md CHANGELOG.md LICENSE NOTICE "dist/$NAME/"
-          cp weights/*.nfw "dist/$NAME/weights/"
-          cd dist
-          for w in 32 64 128; do
-            "$NAME/micro" "$NAME/weights/micro-$w.nfw" <../tests/data/call.pcm >out.pcm
-            [ "$(wc -c <out.pcm)" -eq "$(wc -c <../tests/data/call.pcm)" ]
+          for target in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64 windows-x86_64; do
+            name="micro-voice-isolation-$GITHUB_REF_NAME-$target"
+            exe=micro; if [ "$target" = windows-x86_64 ]; then exe=micro.exe; fi
+            mkdir -p "dist/$name/weights"
+            cp "build/$target/$exe" "build/$target/libmicro.a" README.md METHOD.md CHANGELOG.md LICENSE NOTICE "dist/$name/"
+            chmod +x "dist/$name/$exe"
+            cp weights/*.nfw "dist/$name/weights/"
+            if [ "$target" = windows-x86_64 ]; then (cd dist && zip -qr "$name.zip" "$name")
+            else COPYFILE_DISABLE=1 tar --no-xattrs -czf "dist/$name.tar.gz" -C dist "$name"; fi
+            rm -r "dist/$name"
           done
-          rm out.pcm
-          tar czf "$NAME.tar.gz" "$NAME"
-          rm -r "$NAME"
+          ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ env.NAME }}
+          name: packages
           path: dist/*
           if-no-files-found: error
 
   publish:
     name: Publish
-    needs: [ci, build]
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -76,13 +81,13 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: packages
           path: dist
-          merge-multiple: true
       - name: Weights on their own, and checksums for everything
         run: |
           cp weights/*.nfw dist/
           cd dist
-          [ "$(ls *.tar.gz | wc -l)" -eq 1 ]
+          [ "$(ls *.tar.gz *.zip | wc -l)" -eq 5 ]
           sha256sum * >../SHA256SUMS
           mv ../SHA256SUMS .
           cat SHA256SUMS

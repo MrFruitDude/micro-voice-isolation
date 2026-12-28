@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml/badge.svg)](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/MrFruitDude/micro-voice-isolation)](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest)
 
-A tiny streaming filter for voice calls, written entirely in ARM64 assembly for Apple silicon. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
+A tiny streaming filter for voice calls, written entirely in assembly, for Linux, Mac and Windows. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
 
 It is built for speech recognition, not for listening. It turns sound down and cannot restore a damaged voice.
 
@@ -107,21 +107,41 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 
 | | Parameters | File | CPU per live call, 100 ms packets | 20 ms packets |
 |---|---:|---:|---:|---:|
-| `micro-32`, smallest | 16,816 | 36 KB | 0.03% of a core | 0.09% |
-| `micro-64` | 58,192 | 121 KB | 0.05% | 0.12% |
-| **`micro-128`**, start here | 214,672 | 439 KB | 0.08% | 0.16% |
+| `micro-32`, smallest | 16,816 | 36 KB | 0.03% of a core | 0.08% |
+| `micro-64` | 58,192 | 121 KB | 0.04% | 0.10% |
+| **`micro-128`**, start here | 214,672 | 439 KB | 0.06% | 0.11% |
 
-These are figures of the Rust version on `main`: one program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move by a tenth from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01% each for `micro-32` and 0.02% for `micro-64` with 100 calls on a thread. Delay is 48 ms for every size.
+One program per call on an Apple M4 Max, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.07%. Delay is 48 ms for every size.
+
+**Against the Rust version 0.2.0** on the same Mac, both writing the same samples:
+
+| 15 minutes of sound in one go | micro-32 | micro-64 | micro-128 |
+|---|---:|---:|---:|
+| Processor time, Rust | 62 ms | 136 ms | 395 ms |
+| **Processor time, assembly** | **30 ms** | **56 ms** | **96 ms** |
+
+**On Intel and AMD the gain is much smaller**, because the Rust version was already built for AVX2. On an Intel i5-8400 the assembly needs 20% fewer instructions with `micro-32`, 17% fewer with `micro-64` and 9% fewer with `micro-128`. For `micro-128` the processor time was about the same in a first short test.
+
+Measure your own machine with `benchmark/speed.py`, on a Mac or on Linux.
 
 ## Use it
 
-**This branch runs only on Macs with Apple silicon.** For Linux, Windows and Intel Macs, use the Rust version on `main` and its [Releases](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest). Both write the same samples.
+| | Runs on |
+|---|---|
+| `linux-x86_64` | Intel and AMD servers and containers, including Fly.io |
+| `linux-arm64` | ARM servers and containers |
+| `macos-arm64` | Macs with Apple silicon |
+| `macos-x86_64` | Intel Macs |
+| `windows-x86_64` | Windows on Intel and AMD |
 
-Build it with Apple's command line tools. It takes less than a second and needs nothing else:
+**Intel and AMD processors need AVX2 and FMA**, which nearly all have had since about 2015. On an older one the program says so and stops. The Linux programs are one file each and need nothing else in the container.
+
+Build it for the computer you are on with clang, or for another one with [zig](https://ziglang.org):
 
 ```sh
-make         # build/micro and build/libmicro.a
-make test    # needs Python 3, and nothing installed
+make                        # build/micro and build/libmicro.a
+make test                   # needs Python 3, and nothing installed
+make TARGET=linux-x86_64    # build/linux-x86_64/, from any computer
 ```
 
 ffmpeg reads and writes the audio files:
@@ -149,7 +169,7 @@ void micro_free(Micro *);
 void micro_network_free(Network *);  // after the last filter that uses it
 ```
 
-[src/filter.s](src/filter.s) describes these and four smaller ones: `micro_reset`, `micro_pending`, `micro_delay_samples` and `micro_settings`.
+[src/arm64/filter.s](src/arm64/filter.s) describes these and four smaller ones: `micro_reset`, `micro_pending`, `micro_delay_samples` and `micro_settings`.
 
 It accepts 8, 16, 24, 32, 44.1 and 48 kHz. All scores above were measured at 16 kHz.
 

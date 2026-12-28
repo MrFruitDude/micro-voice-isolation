@@ -5,9 +5,10 @@
 //     typedef void (*MicroEmit)(void *context, const int16_t *samples, size_t n);
 // Functions that return int give 0, or a number that micro_error turns into words.
 
+.include "arm64/platform.inc"
 .include "layout.inc"
 
-.section __TEXT,__const
+READ_ONLY
 .p2align 4
 ramp:           .long 0, 0x3f800000, 0x40000000, 0x40400000         // 0 to 7
                 .long 0x40800000, 0x40a00000, 0x40c00000, 0x40e00000
@@ -108,12 +109,12 @@ advance:
     add     x0, x25, x9, lsl #1
     mov     x1, x24
     add     x2, sp, #POWER
-    bl      _micro_power
+    bl      micro_power
     ldr     x0, [x19, #F_NETWORK]
     add     x1, x19, #F_MEMORY
     add     x2, sp, #POWER
     add     x3, sp, #PREDICTION
-    bl      _micro_predict
+    bl      micro_predict
 
     // The gate: a smooth step between `low` and `high`.
     ldp     s0, s1, [sp, #PREDICTION]
@@ -180,8 +181,7 @@ advance:
     dup     v2.4s, v2.s[0]
     fsub    v3.4s, v0.4s, v1.4s
     fdiv    v3.4s, v3.4s, v2.4s                         // the change per sample
-    adrp    x9, ramp@PAGE
-    add     x9, x9, ramp@PAGEOFF
+    ADDRESS x9, ramp
     ldp     q4, q5, [x9]                                // the time
     fmov    v2.4s, #8.0
 .p2align 4
@@ -284,9 +284,7 @@ advance:
 // void micro_process(Micro *filter, const int16_t *samples, size_t n, MicroEmit emit, void *context)
 // Takes any number of samples. `emit` gets the filtered ones, aligned with the input, as they become ready. It must
 // not keep the pointer.
-.globl _micro_process
-.p2align 4
-_micro_process:
+EXPORT micro_process
     stp     x29, x30, [sp, #-64]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -313,7 +311,7 @@ _micro_process:
     sub     x24, x24, x11
     add     w10, w10, w11
     str     w10, [x19, #F_FILLED]
-    bl      _memcpy
+    CALL_C  memcpy
     ldp     w9, w10, [x19, #F_HOP]
     cmp     w9, w10
     b.ne    1b
@@ -327,9 +325,7 @@ _micro_process:
 
 // void micro_finish(Micro *filter, MicroEmit emit, void *context)
 // Gives back the remaining samples and forgets the call.
-.globl _micro_finish
-.p2align 4
-_micro_finish:
+EXPORT micro_finish
     stp     x29, x30, [sp, #-48]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -338,7 +334,7 @@ _micro_finish:
     mov     x19, x0
     mov     x22, x1
     mov     x23, x2
-    bl      _micro_pending
+    bl      micro_pending
     mov     x21, x0
 1:  cbz     x21, 2f
     ldp     w9, w10, [x19, #F_HOP]
@@ -348,7 +344,7 @@ _micro_finish:
     add     x0, x0, x12, lsl #1
     sub     w1, w9, w10
     lsl     x1, x1, #1
-    bl      _bzero
+    CALL_C  bzero
     bl      advance
     sub     x21, x21, x0
     b       1b
@@ -357,12 +353,10 @@ _micro_finish:
     ldp     x19, x20, [sp, #16]
     ldp     x21, x22, [sp, #32]
     ldp     x29, x30, [sp], #48
-    b       _micro_reset
+    b       micro_reset
 
 // size_t micro_pending(const Micro *filter): samples taken in but not yet given back.
-.globl _micro_pending
-.p2align 4
-_micro_pending:
+EXPORT micro_pending
     ldp     w9, w10, [x0, #F_HOP]
     ldr     w11, [x0, #F_FIRST]
     lsr     w9, w9, #1
@@ -373,24 +367,20 @@ _micro_pending:
 
 // size_t micro_delay_samples(const Micro *filter)
 // Delay to allow for when the host needs one output sample per input sample: 48 ms.
-.globl _micro_delay_samples
-.p2align 4
-_micro_delay_samples:
+EXPORT micro_delay_samples
     ldr     w0, [x0, #F_HOP]
     add     w0, w0, w0, lsr #1
     ret
 
 // void micro_reset(Micro *filter): forgets the call. Use it before another person takes the microphone.
-.globl _micro_reset
-.p2align 4
-_micro_reset:
+EXPORT micro_reset
     stp     x29, x30, [sp, #-32]!
     mov     x29, sp
     str     x19, [sp, #16]
     mov     x19, x0
     add     x0, x0, #F_FILLED
     mov     x1, #(F_SIZE - F_FILLED)
-    bl      _bzero
+    CALL_C  bzero
     mov     w9, #1
     str     w9, [x19, #F_FIRST]
     fmov    v0.4s, #-10.0
@@ -401,11 +391,8 @@ _micro_reset:
     ret
 
 // void micro_settings(MicroSettings *settings, int width): the settings each network was scored with.
-.globl _micro_settings
-.p2align 4
-_micro_settings:
-    adrp    x9, scored@PAGE
-    add     x9, x9, scored@PAGEOFF
+EXPORT micro_settings
+    ADDRESS x9, scored
     ldr     q0, [x9]
     ldp     s1, s2, [x9, #16]
     ldr     s3, [x9, #24]
@@ -419,9 +406,7 @@ _micro_settings:
 // One filter per microphone. Filters can share a network, which must outlive them.
 // Rates: 8, 16, 24, 32, 44.1 and 48 kHz. Settings must be finite, with `low` below `high`, and the last two from 0
 // to 1. NULL takes the settings the network was scored with.
-.globl _micro_new
-.p2align 4
-_micro_new:
+EXPORT micro_new
     stp     x29, x30, [sp, #-80]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -434,7 +419,7 @@ _micro_new:
     add     x22, sp, #48
     mov     x0, x22
     ldr     w1, [x20, #NET_WIDTH]
-    bl      _micro_settings
+    bl      micro_settings
     // Each comparison is false for a number that is none.
 1:  ldr     q0, [x22]
     fabs    v0.4s, v0.4s
@@ -456,8 +441,7 @@ _micro_new:
     b.lt    8f
     fcmp    s1, s2
     b.hi    8f
-    adrp    x9, rates@PAGE
-    add     x9, x9, rates@PAGEOFF
+    ADDRESS x9, rates
     mov     w10, #0
 2:  ldr     w11, [x9, w10, uxtw #2]
     cmp     w11, w21
@@ -467,12 +451,11 @@ _micro_new:
     b.ne    2b
     mov     w0, #4
     b       9f
-3:  adrp    x9, _micro_basis@PAGE
-    add     x9, x9, _micro_basis@PAGEOFF
+3:  ADDRESS x9, micro_basis
     add     x9, x9, x10, lsl #7
     str     x9, [sp, #72]
     mov     x0, #F_SIZE
-    bl      _malloc
+    CALL_C  malloc
     cbz     x0, 7f
     str     x0, [x19]
     ldr     x9, [sp, #72]
@@ -487,7 +470,7 @@ _micro_new:
     mov     w10, #1000
     udiv    w9, w9, w10
     str     w9, [x0, #F_HOP]
-    bl      _micro_reset
+    bl      micro_reset
     mov     w0, #0
     b       9f
 7:  mov     w0, #3
@@ -499,22 +482,16 @@ _micro_new:
     ret
 
 // void micro_free(Micro *filter)
-.globl _micro_free
-.p2align 4
-_micro_free:
-    b       _free
+EXPORT micro_free
+    JUMP_C  free
 
 // const char *micro_error(int error)
-.globl _micro_error
-.p2align 4
-_micro_error:
+EXPORT micro_error
 .irp name, size, damaged, memory, rate, settings
-    adrp    x9, error_\name\()@PAGE
-    add     x9, x9, error_\name\()@PAGEOFF
+    ADDRESS x9, error_\name
     subs    w0, w0, #1
     b.eq    1f
 .endr
-    adrp    x9, error_other@PAGE
-    add     x9, x9, error_other@PAGEOFF
+    ADDRESS x9, error_other
 1:  mov     x0, x9
     ret

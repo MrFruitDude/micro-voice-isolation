@@ -1,9 +1,9 @@
 // long registers_changed(void *function, a0, a1, a2, a3, a4)
 // Calls the function with every register that a function must keep set to a pattern. Returns how many it changed.
+.include "arm64/platform.inc"
+
 .text
-.globl _registers_changed
-.p2align 4
-_registers_changed:
+EXPORT registers_changed
     stp     x29, x30, [sp, #-160]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]

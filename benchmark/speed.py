@@ -1,4 +1,4 @@
-"""Processor time of two or more builds of Micro on a Mac, side by side.
+"""Processor time of two or more builds of Micro on a Mac or on Linux, side by side.
 
     speed.py NAME=PROGRAM [NAME=PROGRAM ...] [--rounds 15] [--hours 0.25] [--live 8]
 
@@ -9,6 +9,7 @@ start    an empty call: start, read the network, stop
 Programs take turns in every round, in changing order. Figures are medians over the rounds, with the middle half in
 brackets. Run it on a quiet machine: processor time moves with clock speed and with the kind of core a process gets.
 The number of instructions moves much less.
+Instructions and cycles include the system's own on a Mac. On Linux they are the program's only, and there is no peak.
 """
 
 import argparse
@@ -16,7 +17,9 @@ import ctypes
 import os
 import pathlib
 import statistics
+import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -27,34 +30,66 @@ WIDTHS = [32, 64, 128]
 LIBC = ctypes.CDLL(None)
 
 
-def usage(pid):
-    """Seconds of processor time, instructions, cycles and peak bytes of a process so far."""
-    info = (ctypes.c_uint64 * 64)()
-    if LIBC.proc_pid_rusage(pid, 4, info):
-        raise OSError("proc_pid_rusage")
-    ticks = (ctypes.c_uint32 * 2)()
-    LIBC.mach_timebase_info(ticks)
-    # After the 16-byte name: user and system time at 0 and 1, the peak footprint, instructions and cycles.
-    return (info[2] + info[3]) * ticks[0] / ticks[1] / 1e9, info[2 + 29], info[2 + 30], info[2 + 28]
+MAC = sys.platform == "darwin"
+
+
+class Meter:
+    """Seconds of processor time, instructions, cycles and peak bytes of the process this starts."""
+
+    def __init__(self, command, whole, **pipes):
+        # Linux: count from the start of the program when whole, or else from now on.
+        self.counters = [] if MAC or not whole else [self.counter(0, event) for event in (1, 0)]
+        self.child = subprocess.Popen(command, **pipes)
+        if not MAC and not whole:
+            self.counters = [self.counter(self.child.pid, event) for event in (1, 0)]
+
+    @staticmethod
+    def counter(pid, event):
+        # For a program that has yet to start: off, inherited by it, and switched on when it starts.
+        flags = 1 << 5 | 1 << 6 | (0 if pid else 1 | 1 << 1 | 1 << 12)
+        settings = struct.pack("=IIQQQQQIIQ", 0, 64, event, 0, 0, 0, flags, 0, 0, 0)
+        file = LIBC.syscall({"x86_64": 298, "aarch64": 241}[os.uname().machine], settings, pid, -1, -1, 0)
+        if file < 0:
+            raise OSError("perf_event_open: is /proc/sys/kernel/perf_event_paranoid above 2?")
+        return file
+
+    def read(self):
+        pid = self.child.pid
+        if not MAC:
+            counts = [struct.unpack("=Q", os.read(f, 8))[0] for f in self.counters]
+            return int(pathlib.Path(f"/proc/{pid}/schedstat").read_text().split()[0]) / 1e9, *counts, None
+        info = (ctypes.c_uint64 * 64)()
+        if LIBC.proc_pid_rusage(pid, 4, info):
+            raise OSError("proc_pid_rusage")
+        ticks = (ctypes.c_uint32 * 2)()
+        LIBC.mach_timebase_info(ticks)
+        # After the 16-byte name: user and system time at 0 and 1, the peak footprint, instructions and cycles.
+        return (info[2] + info[3]) * ticks[0] / ticks[1] / 1e9, info[2 + 29], info[2 + 30], info[2 + 28]
+
+    def close(self):
+        assert self.child.wait() == 0
+        for f in self.counters:
+            os.close(f)
 
 
 def finished(command, source):
     """Run to the end. The process stays a zombie until it has been measured."""
     with open(source, "rb") as audio:
-        child = subprocess.Popen(command, stdin=audio, stdout=subprocess.DEVNULL)
+        meter = Meter(command, True, stdin=audio, stdout=subprocess.DEVNULL)
         information = ctypes.create_string_buffer(256)
-        # Python on a Mac may lack os.waitid. 1 is P_PID and 0x24 is WEXITED | WNOWAIT.
-        if LIBC.waitid(1, child.pid, information, 0x24):
+        # Python on a Mac may lack os.waitid. 1 is P_PID, the flags are WEXITED | WNOWAIT.
+        if LIBC.waitid(1, meter.child.pid, information, 0x24 if MAC else 0x01000004):
             raise OSError("waitid")
-        result = usage(child.pid)
-        assert child.wait() == 0
+        result = meter.read()
+        meter.close()
     return result
 
 
 def live(commands, packet_ms, seconds, call):
     """Feed all commands at once at the speed of speech. Start-up and the first second are not counted."""
     size = 32 * packet_ms
-    children = [subprocess.Popen(c, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) for c in commands]
+    meters = [Meter(c, False, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) for c in commands]
+    children = [m.child for m in meters]
 
     def drain(child):
         while child.stdout.read(65536):
@@ -68,7 +103,7 @@ def live(commands, packet_ms, seconds, call):
     start = time.monotonic()
     for i in range(packets + warm):
         if i == warm:
-            before = [usage(c.pid) for c in children]
+            before = [m.read() for m in meters]
         packet = call[i * size % (len(call) - size) :][:size]
         # Spread the calls over the packet's time, so they do not all wake at once.
         for k, child in enumerate(children):
@@ -77,11 +112,11 @@ def live(commands, packet_ms, seconds, call):
                 time.sleep(wait)
             child.stdin.write(packet)
     time.sleep(packet_ms / 1000)
-    after = [usage(c.pid) for c in children]
-    for child, reader in zip(children, readers):
+    after = [m.read() for m in meters]
+    for meter, child, reader in zip(meters, children, readers):
         child.stdin.close()
         reader.join()
-        child.wait()
+        meter.close()
         child.stdout.close()
     return [[(b - a) / seconds for a, b in zip(x[:3], y[:3])] for x, y in zip(before, after)]
 
@@ -119,9 +154,10 @@ def main():
             print(f"\n{title}: {seconds:.0f} s of sound" if title == "bulk" else f"\n{title}")
             for (w, n), r in results.items():
                 cpu, instructions, cycles, peak = zip(*r)
+                memory = f" peak KB {statistics.median(peak) / 1024:.0f}" if MAC else ""
                 print(
                     f"  micro-{w:<4}{n:10} CPU ms {show(cpu, 1e3, 2):26} million instructions {show(instructions, 1e-6, 2):28}"
-                    f" million cycles {show(cycles, 1e-6, 2):26} peak KB {statistics.median(peak) / 1024:.0f}",
+                    f" million cycles {show(cycles, 1e-6, 2):26}{memory}",
                     flush=True,
                 )
     for packet in (100, 20):

@@ -5,8 +5,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 Code
 ----
-The matrix layout, activation functions and GRU step in src/math.s and
-src/estimator.s are adapted from a Rust port of Nearfield v2.3.1
+The matrix layout, activation functions and GRU step in the math.s and
+estimator.s of src/arm64 and src/x86_64 are adapted from a Rust port of Nearfield v2.3.1
 (https://github.com/Ground-State-Foundry/nearfield), changed to use 16-bit
 weights and smaller networks. No Nearfield weights or outputs were used to train
 Micro. Nearfield's notice:
@@ -61,3 +61,9 @@ Reverb Database (https://speech.fit.vut.cz/software/but-speech-fit-reverb-databa
 Igor Szöke and others, and DEMAND (https://zenodo.org/records/1227121) by Joachim
 Thiemann, Nobutaka Ito and Emmanuel Vincent, all CC BY 4.0. The audio was changed and
 mixed. It is not included.
+
+Libraries in the downloadable programs
+--------------------------------------
+The Linux programs contain musl libc, MIT (https://musl.libc.org). The Windows
+program contains start-up code of mingw-w64 (https://www.mingw-w64.org), public
+domain and Zope Public License 2.1.

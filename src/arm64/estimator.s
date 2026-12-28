@@ -1,9 +1,10 @@
 // The network: 80 features, one dense layer, two GRUs and 16 outputs, once per 32 ms.
 // The order of the packed layers matches `pack` in training/net.py.
 
+.include "arm64/platform.inc"
 .include "layout.inc"
 
-.section __TEXT,__const
+READ_ONLY
 .p2align 4
 feature_constants:
     .long 0x3089705f, 0x3f800000                        // 1e-9; 1, whose bits are also log2(1) as an integer
@@ -26,12 +27,9 @@ feature_constants:
 .endm
 
 // void micro_features(void *memory, const float power[128], int16_t features[80])
-.globl _micro_features
-.p2align 4
-_micro_features:
+EXPORT micro_features
     sub     sp, sp, #128                                // 32 bands
-    adrp    x9, feature_constants@PAGE
-    add     x9, x9, feature_constants@PAGEOFF
+    ADDRESS x9, feature_constants
     ld4r    {v16.4s, v17.4s, v18.4s, v19.4s}, [x9], #16
     ld4r    {v20.4s, v21.4s, v22.4s, v23.4s}, [x9]
     fmov    v24.4s, #0.5
@@ -260,9 +258,7 @@ _micro_features:
     smlal2  v31.4s, v4.8h, v0.h[\l]
 .endm
 
-.globl _micro_linear_16
-.p2align 4
-_micro_linear_16:
+EXPORT micro_linear_16
     CLEAR_SUMS
     mov     x5, x0
     mov     x9, x2
@@ -289,7 +285,7 @@ _micro_linear_16:
     OUTPUTS v28, v29, v30, v31
     mov     x1, x7
     subs    x3, x3, #4
-    b.ne    _micro_linear_16
+    b.ne    micro_linear_16
     ret
 2:  cmp     x3, #2
     b.lo    4f
@@ -309,7 +305,7 @@ _micro_linear_16:
     OUTPUTS v20, v21, v22, v23
     mov     x1, x7
     subs    x3, x3, #2
-    b.ne    _micro_linear_16
+    b.ne    micro_linear_16
     ret
 4:  ldr     q0, [x5], #16
     MULTIPLY_16 0, 0, 1, 2, 3
@@ -372,9 +368,7 @@ _micro_linear_16:
     ADD_SUMS \a, \b, \c, \d, v0, v1, v2, v3
 .endm
 
-.globl _micro_linear_8
-.p2align 4
-_micro_linear_8:
+EXPORT micro_linear_8
     CLEAR_SUMS
     movi    v7.16b, #0x80
     mov     x5, x0
@@ -398,7 +392,7 @@ _micro_linear_8:
     OUTPUTS v20, v21, v22, v23
     mov     x1, x7
     subs    x3, x3, #2
-    b.ne    _micro_linear_8
+    b.ne    micro_linear_8
     ret
 2:  SPLIT_INPUTS
     MULTIPLY_8 0, 0, 1
@@ -424,9 +418,7 @@ _micro_linear_8:
 .equ STEP_SIZE, 3488
 
 // void micro_predict(const Network *network, void *memory, const float power[128], float out[16])
-.globl _micro_predict
-.p2align 4
-_micro_predict:
+EXPORT micro_predict
     stp     x29, x30, [sp, #-80]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -438,18 +430,21 @@ _micro_predict:
     add     x20, x0, #NET_WEIGHTS
     add     x21, x1, #MEM_STATE
     mov     x22, x3
-    adrp    x23, _micro_linear_16@PAGE
-    add     x23, x23, _micro_linear_16@PAGEOFF
-    adrp    x9, _micro_linear_8@PAGE
-    add     x9, x9, _micro_linear_8@PAGEOFF
+    ADDRESS x23, micro_linear_16
+    ADDRESS x9, micro_linear_8
+.ifdef ELF
+    ldr     w10, [x0, #NET_NARROW]
+    cmp     w10, #1
+.else
     cmp     w19, #128
+.endif
     csel    x23, x9, x23, eq
     add     x26, x19, x19, lsl #1                       // 3 widths
 
     mov     x0, x1
     mov     x1, x2
     add     x2, sp, #FEATURES
-    bl      _micro_features
+    bl      micro_features
     add     x0, sp, #FEATURES
     mov     x1, x20
     mov     x2, #80
@@ -459,14 +454,13 @@ _micro_predict:
     mov     x20, x1
     add     x0, sp, #WX
     mov     x1, x19
-    bl      _micro_tanh
+    bl      micro_tanh
     add     x0, sp, #WX
     add     x1, sp, #HIDDEN
     mov     x2, x19
-    adrp    x9, feature_constants@PAGE
-    add     x9, x9, feature_constants@PAGEOFF
+    ADDRESS x9, feature_constants
     ldr     s0, [x9, #36]                               // 32767
-    bl      _micro_quantize
+    bl      micro_quantize
 
     add     x24, sp, #HIDDEN                            // a layer's input
     add     x25, x21, x19, lsl #1                       // its state
@@ -484,7 +478,7 @@ _micro_predict:
     blr     x23
     mov     x0, x22
     mov     x1, #16
-    bl      _micro_sigmoid
+    bl      micro_sigmoid
     add     x9, sp, #HIDDEN
 1:  ldp     q0, q1, [x9], #32
     stp     q0, q1, [x21], #32
@@ -519,7 +513,7 @@ layer:
     add     x1, sp, #(WX + 16)
     add     x2, sp, #(RH + 16)
     mov     x3, x19
-    bl      _micro_gru
+    bl      micro_gru
     ldr     x30, [sp], #16
     ret
 
@@ -617,8 +611,7 @@ tile_8:
     zip2    v27.4s, v20.4s, v20.4s
     zip1    v28.4s, v21.4s, v21.4s
     zip2    v29.4s, v21.4s, v21.4s
-    adrp    x9, feature_constants@PAGE
-    add     x9, x9, feature_constants@PAGEOFF
+    ADDRESS x9, feature_constants
     add     x9, x9, #40
     ld1r    {v30.4s}, [x9]                              // 127
     movi    v31.16b, #1
@@ -663,6 +656,80 @@ tile_8:
     csinc   w26, w26, wzr, ne
 .endm
 
+// Are weights kept in 8 bits here? They are in micro-128, if the processor can multiply them. Sets the flag eq.
+.macro IS_NARROW
+.ifdef ELF
+    ldr     x9, [x29]                                   // the frame of micro_network_load
+    ldr     w9, [x9, #108]
+    cmp     w9, #1
+.else
+    cmp     w21, #128
+.endif
+.endm
+
+.ifdef ELF
+// The same rounding for processors without `sdot`, with the results kept in 16 bits. Every output stays the same.
+// Arguments and result as for tile_16.
+.p2align 4
+tile_coarse:
+    movi    v16.8h, #1
+    movi    v17.8h, #1
+    mov     x9, x0
+    mov     x10, x2
+1:  ldp     q0, q1, [x9], #32
+    ldp     q2, q3, [x9], #32
+    abs     v0.8h, v0.8h
+    abs     v1.8h, v1.8h
+    abs     v2.8h, v2.8h
+    abs     v3.8h, v3.8h
+    umaxp   v0.8h, v0.8h, v1.8h
+    umaxp   v2.8h, v2.8h, v3.8h
+    umax    v16.8h, v16.8h, v0.8h
+    umax    v17.8h, v17.8h, v2.8h
+    subs    x10, x10, #2
+    b.ne    1b
+    ushll   v18.4s, v16.4h, #0
+    ushll2  v19.4s, v16.8h, #0
+    ushll   v20.4s, v17.4h, #0
+    ushll2  v21.4s, v17.8h, #0
+    ucvtf   v18.4s, v18.4s
+    ucvtf   v19.4s, v19.4s
+    ucvtf   v20.4s, v20.4s
+    ucvtf   v21.4s, v21.4s
+    zip1    v22.4s, v18.4s, v18.4s
+    zip2    v23.4s, v18.4s, v18.4s
+    zip1    v24.4s, v19.4s, v19.4s
+    zip2    v25.4s, v19.4s, v19.4s
+    zip1    v26.4s, v20.4s, v20.4s
+    zip2    v27.4s, v20.4s, v20.4s
+    zip1    v28.4s, v21.4s, v21.4s
+    zip2    v29.4s, v21.4s, v21.4s
+    ADDRESS x9, feature_constants
+    add     x9, x9, #40
+    ld1r    {v30.4s}, [x9]                              // 127
+2:  ldp     q0, q1, [x0], #32
+    ldp     q2, q3, [x0], #32
+    COARSEN v0, v22, v23
+    COARSEN v1, v24, v25
+    COARSEN v2, v26, v27
+    COARSEN v3, v28, v29
+    uzp1    v4.8h, v0.8h, v1.8h
+    uzp1    v5.8h, v2.8h, v3.8h
+    uzp2    v6.8h, v0.8h, v1.8h
+    uzp2    v7.8h, v2.8h, v3.8h
+    stp     q4, q5, [x1]
+    add     x1, x1, x3
+    stp     q6, q7, [x1]
+    add     x1, x1, x3
+    subs    x2, x2, #2
+    b.ne    2b
+    fdiv    v18.4s, v18.4s, v30.4s
+    fdiv    v19.4s, v19.4s, v30.4s
+    fdiv    v20.4s, v20.4s, v30.4s
+    fdiv    v21.4s, v21.4s, v30.4s
+    ret
+.endif
+
 // One matrix of x24 inputs and x25 tiles, from x19 in the file to x20, with its scales and offsets.
 .p2align 4
 matrix:
@@ -673,7 +740,7 @@ matrix:
     madd    x22, x9, x25, x19                           // the scales in the file
     add     x23, x22, x25, lsl #6                       // the offsets
 1:  mov     x27, #2                                     // tiles side by side
-    cmp     w21, #128
+    IS_NARROW
     b.eq    2f
     mov     x27, #4
 2:  cmp     x27, x25
@@ -683,7 +750,7 @@ matrix:
 3:  mov     x28, #0
 4:  mov     x0, x19
     mov     x2, x24
-    cmp     w21, #128
+    IS_NARROW
     b.eq    5f
     add     x1, x20, x28, lsl #5
     lsl     x3, x27, #5
@@ -691,6 +758,13 @@ matrix:
     add     x9, x20, x9
     add     x9, x9, x28, lsl #6
     str     x9, [sp, #32]                               // where this tile's scales go
+.ifdef ELF
+    cmp     w21, #128
+    b.ne    7f
+    bl      tile_coarse
+    b       6f
+7:
+.endif
     bl      tile_16
     b       6f
 5:  add     x1, x20, x28, lsl #6
@@ -731,9 +805,7 @@ matrix:
 
 // int micro_network_load(Network **out, const void *bytes, size_t size)
 // Reads a packed .nfw file. Its size says which network it is. Returns 0, or a number for micro_error.
-.globl _micro_network_load
-.p2align 4
-_micro_network_load:
+EXPORT micro_network_load
     stp     x29, x30, [sp, #-112]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
@@ -760,12 +832,21 @@ _micro_network_load:
 2:  add     x0, sp, #96
     add     x2, x2, #NET_WEIGHTS                        // 8-bit weights need less
     mov     x1, #64
-    bl      _posix_memalign
+    CALL_C  posix_memalign
     cbz     w0, 3f
     mov     w0, #3
     b       9f
 3:  ldr     x28, [sp, #96]
     str     w21, [x28, #NET_WIDTH]
+.ifdef ELF
+    mov     x0, #16                                     // AT_HWCAP
+    bl      getauxval
+    ubfx    w9, w0, #20, #1                             // HWCAP_ASIMDDP: the processor has `sdot`
+    cmp     w21, #128
+    csel    w9, w9, wzr, eq
+    str     w9, [x28, #NET_NARROW]
+    str     w9, [sp, #108]                              // for IS_NARROW
+.endif
     add     x20, x28, #NET_WEIGHTS
     mov     w26, #0
     mov     x24, #80
@@ -785,7 +866,7 @@ _micro_network_load:
     bl      matrix
     cbz     w26, 5f
     mov     x0, x28
-    bl      _free
+    CALL_C  free
     mov     w0, #2
     b       9f
 5:  str     x28, [x27]
@@ -799,14 +880,10 @@ _micro_network_load:
     ret
 
 // int micro_network_width(const Network *network): units per layer, 32, 64 or 128.
-.globl _micro_network_width
-.p2align 4
-_micro_network_width:
+EXPORT micro_network_width
     ldr     w0, [x0, #NET_WIDTH]
     ret
 
 // void micro_network_free(Network *network)
-.globl _micro_network_free
-.p2align 4
-_micro_network_free:
-    b       _free
+EXPORT micro_network_free
+    JUMP_C  free

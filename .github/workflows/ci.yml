@@ -10,15 +10,80 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test on Apple silicon
-    runs-on: macos-15
+  build:
+    name: Build for Linux and Windows
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make test
+      - run: python3 -m venv /tmp/zig && /tmp/zig/bin/pip install -q ziglang==0.17.1
+      - run: |
+          for t in linux-x86_64 linux-arm64 windows-x86_64; do
+            make TARGET=$t B=build/$t HOST=none ZIG="/tmp/zig/bin/python -m ziglang" for-tests
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-linux-windows
+          path: build
+          if-no-files-found: error
+
+  # These are the files that a release publishes.
+  test:
+    name: Test ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64, os: ubuntu-24.04 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: windows-x86_64, os: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      MICRO_BUILD: build/${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built-linux-windows
+          path: build
+      - run: chmod +x "$MICRO_BUILD"/micro*
+      - run: python tests/test_micro.py
+        if: runner.os == 'Windows'
+      - run: python3 tests/test_micro.py
+        if: runner.os != 'Windows'
+
+  # Apple silicon is tested by the release, not here: GitHub often has no such machine free for 15 minutes and then
+  # fails the run. Linux ARM covers the same code on every change.
+  native:
+    name: Build and test on ${{ matrix.name }} with clang
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04, target: linux-x86_64 }
+          - { name: macOS Intel, os: macos-15-intel, target: macos-x86_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make B=build/${{ matrix.target }} test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS'
+        with:
+          name: built-macos-x86_64
+          path: build
+          if-no-files-found: error
 
   python:
     name: Training and scoring scripts

@@ -4,10 +4,12 @@ New weights always get a new version number. Scores belong to the weights and se
 
 ## Unreleased: the assembly branch
 
-The filter and the program are now ARM64 assembly. The networks are the same, and so is every sample they write.
+The filter and the program are now assembly: one version for ARM and one for Intel and AMD. The networks are the same. All five downloads now write exactly the same samples, those of 0.2.0 on a Mac with Apple silicon. Before, the Intel and AMD version for Linux could differ by a few steps out of 32,768 (at most 5 in our 540 test runs).
 
-- **Only for Macs with Apple silicon.** There is no Linux, Windows or Intel version of this branch. `main` has them, in Rust.
-- The library has a C interface in place of the Rust one. The caller keeps the network until the last filter is gone. Rust used to see to that.
+- **Two to four times less processor time on Apple silicon** for a long recording: 48% of what 0.2.0 takes with `micro-32`, 41% with `micro-64` and 24% with `micro-128`. A live call in 100 ms packets takes 37 to 57% less. Part of its cost is moving the audio, which stays.
+- **Intel and AMD processors now need AVX2 and FMA.** 0.2.0 also ran on older ones. There the program now stops with a clear message.
+- **One Linux file again.** `micro-v3` is gone, because there is no slower build beside it.
+- The library has a C interface in place of the Rust one, and every download holds it as `libmicro.a`. The caller keeps the network until the last filter is gone. Rust used to see to that.
 - The tests are in Python and need nothing installed.
 
 ## 0.2.0 (2026-12-28)

@@ -2,7 +2,7 @@
 
 New weights always get a new version number. Scores belong to the weights and settings they were measured with.
 
-## asm-v0.1.0 (unreleased)
+## asm-v0.1.0 (2026-12-28)
 
 The first release of the assembly version. It has its own numbers, apart from those of the Rust version below.
 

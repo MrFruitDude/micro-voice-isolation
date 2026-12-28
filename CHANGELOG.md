@@ -2,6 +2,14 @@
 
 New weights always get a new version number. Scores belong to the weights and settings they were measured with.
 
+## Unreleased: the assembly branch
+
+The filter and the program are now ARM64 assembly. The networks are the same, and so is every sample they write.
+
+- **Only for Macs with Apple silicon.** There is no Linux, Windows or Intel version of this branch. `main` has them, in Rust.
+- The library has a C interface in place of the Rust one. The caller keeps the network until the last filter is gone. Rust used to see to that.
+- The tests are in Python and need nothing installed.
+
 ## 0.2.0 (2026-12-28)
 
 `micro-128` is a new network. `micro-32` and `micro-64` are unchanged, and so is every sample they write.

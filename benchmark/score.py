@@ -2,7 +2,7 @@
 
     score.py table results/heldout-800.csv
     score.py run data/calls --asr 'python benchmark/asr_whisper.py' --out mine.csv \\
-        --filter micro-64='target/release/micro weights/micro-64.nfw'
+        --filter micro-64='build/micro weights/micro-64.nfw'
 
 A filter reads mono 16 kHz PCM16 on stdin and writes the same number of samples on stdout.
 The recognizer reads one WAV path per line on stdin and writes one line of text for each, in the same order.

@@ -1,4 +1,4 @@
-"""Pack a checkpoint for the Rust filter: export.py IN.pt OUT.nfw"""
+"""Pack a checkpoint for the filter: export.py IN.pt OUT.nfw"""
 
 import sys
 from pathlib import Path

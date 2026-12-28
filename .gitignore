@@ -1,4 +1,4 @@
-/target/
+/build/
 /data/
 /training/runs/
 __pycache__/

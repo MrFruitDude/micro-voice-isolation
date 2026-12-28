@@ -98,7 +98,7 @@ Counts for every clip and filter: [real-meetings-172.csv](results/real-meetings-
 python benchmark/score.py table results/real-meetings-172.csv --vs micro-32
 python benchmark/make_meetings.py data/meetings      # fetches 49 recordings, one after another
 python benchmark/score.py run data/meetings --asr 'python benchmark/asr_whisper.py large-v3' \
-  --filter micro-32='target/release/micro weights/micro-32.nfw' --filter mine='./my-filter'
+  --filter micro-32='build/micro weights/micro-32.nfw' --filter mine='./my-filter'
 ```
 
 **Credit.** The recordings come from the ICSI Meeting Corpus (Janin et al., ICASSP 2003) and the AMI Meeting Corpus (Carletta et al., 2005), both CC BY 4.0. The clips were cut and sent through Opus.

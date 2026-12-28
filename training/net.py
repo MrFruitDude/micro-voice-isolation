@@ -1,4 +1,4 @@
-"""The network, its input features and its packed file format. The Rust filter computes the same features."""
+"""The network, its input features and its packed file format. The filter in src/ computes the same features."""
 
 import hashlib
 

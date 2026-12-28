@@ -31,53 +31,29 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   build:
-    name: Build ${{ matrix.name }}
+    name: Build macos-arm64
     needs: check
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 20
-    strategy:
-      matrix:
-        include:
-          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl, fast: "-C target-cpu=x86-64-v3" }
-          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
-          - { name: windows-x86_64, os: windows-2025, target: x86_64-pc-windows-msvc }
     env:
-      FAST: ${{ matrix.fast }}
-      TARGET: ${{ matrix.target }}
-      NAME: micro-voice-isolation-${{ github.ref_name }}-${{ matrix.name }}
-    defaults:
-      run:
-        shell: bash
+      NAME: micro-voice-isolation-${{ github.ref_name }}-macos-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
-      - name: Test this exact target
-        run: cargo test --release --locked --target "$TARGET" -- --nocapture
-      - run: cargo build --release --locked --target "$TARGET"
-      - name: The same for newer processors, to lie beside it
-        if: matrix.fast
-        run: |
-          export RUSTFLAGS="$FAST" CARGO_TARGET_DIR=target/fast
-          cargo test --release --locked --target "$TARGET" -- --nocapture
-          cargo build --release --locked --target "$TARGET"
+      - run: make test
       - name: Package
         run: |
           mkdir -p "dist/$NAME/weights"
-          exe=micro; [ "$RUNNER_OS" = Windows ] && exe=micro.exe
-          cp "target/$TARGET/release/$exe" README.md METHOD.md CHANGELOG.md LICENSE NOTICE "dist/$NAME/"
-          if [ -n "$FAST" ]; then cp "target/fast/$TARGET/release/$exe" "dist/$NAME/micro-v3"; fi
+          cp build/micro build/libmicro.a README.md METHOD.md CHANGELOG.md LICENSE NOTICE "dist/$NAME/"
           cp weights/*.nfw "dist/$NAME/weights/"
           cd dist
           for w in 32 64 128; do
-            "$NAME/$exe" "$NAME/weights/micro-$w.nfw" <../tests/data/call.pcm >out.pcm
+            "$NAME/micro" "$NAME/weights/micro-$w.nfw" <../tests/data/call.pcm >out.pcm
             [ "$(wc -c <out.pcm)" -eq "$(wc -c <../tests/data/call.pcm)" ]
           done
           rm out.pcm
-          if [ "$RUNNER_OS" = Windows ]; then 7z a -bso0 "$NAME.zip" "$NAME"; else tar czf "$NAME.tar.gz" "$NAME"; fi
+          tar czf "$NAME.tar.gz" "$NAME"
           rm -r "$NAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -106,7 +82,7 @@ jobs:
         run: |
           cp weights/*.nfw dist/
           cd dist
-          [ "$(ls *.tar.gz *.zip | wc -l)" -eq 5 ]
+          [ "$(ls *.tar.gz | wc -l)" -eq 1 ]
           sha256sum * >../SHA256SUMS
           mv ../SHA256SUMS .
           cat SHA256SUMS

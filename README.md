@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml/badge.svg)](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/MrFruitDude/micro-voice-isolation)](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest)
 
-A tiny streaming filter for voice calls, written in Rust. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
+A tiny streaming filter for voice calls, written entirely in ARM64 assembly for Apple silicon. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
 
 It is built for speech recognition, not for listening. It turns sound down and cannot restore a damaged voice.
 
@@ -111,37 +111,45 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 | `micro-64` | 58,192 | 121 KB | 0.05% | 0.12% |
 | **`micro-128`**, start here | 214,672 | 439 KB | 0.08% | 0.16% |
 
-One program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move by a tenth from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01% each for `micro-32` and 0.02% for `micro-64` with 100 calls on a thread. Delay is 48 ms for every size.
+These are figures of the Rust version on `main`: one program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move by a tenth from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01% each for `micro-32` and 0.02% for `micro-64` with 100 calls on a thread. Delay is 48 ms for every size.
 
 ## Use it
 
-Download the program for Linux, Mac or Windows from [Releases](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest). The networks are included. ffmpeg reads and writes the audio files:
+**This branch runs only on Macs with Apple silicon.** For Linux, Windows and Intel Macs, use the Rust version on `main` and its [Releases](https://github.com/MrFruitDude/micro-voice-isolation/releases/latest). Both write the same samples.
+
+Build it with Apple's command line tools. It takes less than a second and needs nothing else:
+
+```sh
+make         # build/micro and build/libmicro.a
+make test    # needs Python 3, and nothing installed
+```
+
+ffmpeg reads and writes the audio files:
 
 ```sh
 ffmpeg -v error -i call.wav -ar 16000 -ac 1 -f s16le - |
-  ./micro weights/micro-128.nfw |
+  build/micro weights/micro-128.nfw |
   ffmpeg -v error -ar 16000 -ac 1 -f s16le -i - filtered.wav
 ```
 
-To build it yourself, with Rust 1.90 or newer:
+As a library, with one filter per microphone. It follows the normal C calling convention, so any language can call it. Link `build/libmicro.a`:
 
-```sh
-RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release
+```c
+typedef struct Network Network;
+typedef struct Micro Micro;
+typedef struct { float audible, share, low, high, release, mask; } MicroSettings;
+typedef void (*MicroEmit)(void *context, const int16_t *samples, size_t n);
+
+int micro_network_load(Network **out, const void *file, size_t size);  // share between calls
+int micro_new(Micro **out, const Network *, uint32_t rate, const MicroSettings *);  // NULL: as scored
+void micro_process(Micro *, const int16_t *packet, size_t n, MicroEmit, void *context);  // any packet size
+void micro_finish(Micro *, MicroEmit, void *context);  // at the end of the call
+const char *micro_error(int);  // what a result other than 0 means
+void micro_free(Micro *);
+void micro_network_free(Network *);  // after the last filter that uses it
 ```
 
-The Linux download for Intel and AMD holds this build too, and picks it by itself. Leave out `RUSTFLAGS` on other machines. Samples can then differ by a few steps out of 32,768. A test compares every build with the output of the filters that were scored.
-
-As a library, with one filter per microphone:
-
-```rust
-use micro_voice_isolation::{Micro, Network, Settings};
-
-let network = Network::from_bytes(&std::fs::read("weights/micro-128.nfw")?)?; // share between calls
-let settings = Settings::for_width(network.width());
-let mut filter = Micro::new(16_000, network.clone(), settings)?;
-filter.process(&packet, |samples| send(samples)); // any packet size
-filter.finish(|samples| send(samples)); // at the end of the call
-```
+[src/filter.s](src/filter.s) describes these and four smaller ones: `micro_reset`, `micro_pending`, `micro_delay_samples` and `micro_settings`.
 
 It accepts 8, 16, 24, 32, 44.1 and 48 kHz. All scores above were measured at 16 kHz.
 
@@ -162,7 +170,7 @@ Then follow [the training steps](METHOD.md#training). To test any filter with an
 ```sh
 python benchmark/make_calls.py data/calls --seed 1224 --calls 800
 python benchmark/score.py run data/calls --asr 'python benchmark/asr_whisper.py' \
-  --filter micro-64='target/release/micro weights/micro-64.nfw'
+  --filter micro-64='build/micro weights/micro-64.nfw'
 ```
 
 Another recognizer will give other numbers.

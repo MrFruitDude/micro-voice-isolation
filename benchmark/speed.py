@@ -9,7 +9,8 @@ start    an empty call: start, read the network, stop
 Programs take turns in every round, in changing order. Figures are medians over the rounds, with the middle half in
 brackets. Run it on a quiet machine: processor time moves with clock speed and with the kind of core a process gets.
 The number of instructions moves much less.
-Instructions and cycles include the system's own on a Mac. On Linux they are the program's only, and there is no peak.
+Instructions and cycles include the system's own on a Mac. On Linux they are the program's only, and there is no peak. Many virtual machines
+do not count them at all: they show as 0.
 """
 
 import argparse
@@ -49,14 +50,13 @@ class Meter:
         flags = 1 << 5 | 1 << 6 | (0 if pid else 1 | 1 << 1 | 1 << 12)
         settings = struct.pack("=IIQQQQQIIQ", 0, 64, event, 0, 0, 0, flags, 0, 0, 0)
         file = LIBC.syscall({"x86_64": 298, "aarch64": 241}[os.uname().machine], settings, pid, -1, -1, 0)
-        if file < 0:
-            raise OSError("perf_event_open: is /proc/sys/kernel/perf_event_paranoid above 2?")
-        return file
+        # None: not allowed (perf_event_paranoid above 2), or a virtual machine without counters.
+        return file if file >= 0 else None
 
     def read(self):
         pid = self.child.pid
         if not MAC:
-            counts = [struct.unpack("=Q", os.read(f, 8))[0] for f in self.counters]
+            counts = [0 if f is None else struct.unpack("=Q", os.read(f, 8))[0] for f in self.counters]
             return int(pathlib.Path(f"/proc/{pid}/schedstat").read_text().split()[0]) / 1e9, *counts, None
         info = (ctypes.c_uint64 * 64)()
         if LIBC.proc_pid_rusage(pid, 4, info):
@@ -69,7 +69,8 @@ class Meter:
     def close(self):
         assert self.child.wait() == 0
         for f in self.counters:
-            os.close(f)
+            if f is not None:
+                os.close(f)
 
 
 def finished(command, source):

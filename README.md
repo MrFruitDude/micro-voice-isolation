@@ -120,7 +120,14 @@ One program per call on an Apple M4 Max, with audio arriving at the speed of spe
 | Processor time, Rust | 62 ms | 136 ms | 395 ms |
 | **Processor time, assembly** | **30 ms** | **56 ms** | **96 ms** |
 
-**On Intel and AMD the gain is much smaller**, because the Rust version was already built for AVX2. On an Intel i5-8400 the assembly needs 20% fewer instructions with `micro-32`, 17% fewer with `micro-64` and 9% fewer with `micro-128`. For `micro-128` the processor time was about the same in a first short test.
+**On Intel and AMD the gain is smaller**, because the published 0.2.0 was already built for AVX2. On a Fly.io machine with two dedicated AMD EPYC cores:
+
+| 15 minutes of sound in one go | micro-32 | micro-64 | micro-128 |
+|---|---:|---:|---:|
+| Processor time, Rust | 52 ms | 85 ms | 184 ms |
+| **Processor time, assembly** | **40 ms** | **72 ms** | **150 ms** |
+
+A live call there takes 0.09% of a core with `micro-32`, 0.10% with `micro-64` and 0.13% with `micro-128`, in 100 ms packets with another program reading the result. A program that only copies the sound takes 0.08%.
 
 Measure your own machine with `benchmark/speed.py`, on a Mac or on Linux.
 

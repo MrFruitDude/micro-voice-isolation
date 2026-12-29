@@ -1,6 +1,8 @@
 # Micro as machine code, and a network written by hand
 
-Two experiments on top of the assembly version. Neither is released.
+[Rust source](https://github.com/MrFruitDude/micro-voice-isolation/tree/main/src) · [Assembly source](https://github.com/MrFruitDude/micro-voice-isolation/tree/assembly/src) · [Machine-code generator](build.py) · [Instruction encoder](x86.py) · [Linux binaries](linux-x86_64/)
+
+This branch contains two experiments based on the assembly release. Run the examples from the repository root.
 
 ## 1. The program, byte by byte
 
@@ -16,7 +18,7 @@ python3 binary/check_encoding.py                 # does objdump read the bytes a
 python3 binary/speed.py assembly=path/to/micro binary:own=build
 ```
 
-The finished programs are in `linux-x86_64/`.
+[Micro 128 in ones and zeros](linux-x86_64/micro-128-as-text.txt) lists all 2,526 instructions and the first 256 bytes of network data. The file also has 46 zero bytes between the instructions and tables for alignment. The listing uses short names for vector registers and instructions.
 
 **The samples are those of asm-v0.1.0, bit for bit:** 147 comparisons over the three sizes, with the test call, noise, silence, full scale, inputs of
 0 to 65,537 bytes, and pieces that end in the middle of a sample.
@@ -25,14 +27,14 @@ Measured against asm-v0.1.0 and Rust 0.2.0 on an i5-8400 that was busy with othe
 
 | | micro-32 | micro-64 | micro-128 |
 |---|---:|---:|---:|
-| 15 minutes of sound in one go, Rust | 49 ms | 88 ms | 210 ms |
+| 14 min 56 s of looped audio, Rust | 49 ms | 88 ms | 210 ms |
 | the same, assembly | 38 ms | 74 ms | 206 ms |
 | **the same, this** | **31 ms** | **66 ms** | **145 ms** |
 | Live call, 100 ms packets, assembly | 0.031% of a core | 0.039% | 0.062% |
 | **the same, this** | **0.029%** | **0.039%** | **0.052%** |
 | Its own cycles in that call, without the system's, against assembly | -20% | -12% | -26% |
 
-Being machine code is not what makes it faster: an assembler writes the same bytes. What does, and could go into the assembly version too:
+The speedup comes from how the program handles weights and input. The assembly branch has since adopted the packed-weight optimisation on Intel. The table uses the earlier asm-v0.1.0 release.
 
 - **8-bit weights are never unpacked** (micro-128). Unpacking needs one port of the processor that nothing else can stand in for. Here 32 bytes hold two
   weights of 16 outputs, `a + 128` in the even bytes and `h` in the odd ones. As shorts they are `256 h + a + 128`, and shifted right by 8 they are `h`. Two
@@ -57,7 +59,7 @@ build/micro hand.nfw <in.pcm >out.pcm                                           
 python3 binary/build.py binary/hand-2.nfw                                                 # or make it a program of its own
 ```
 
-Word error in %, Parakeet TDT 0.6B v2, on 249 real recordings in which other people talk:
+Parakeet TDT 0.6B v2 word error rates (%) on 249 real recordings with other people talking. These clips helped us select Micro 128, so its result may be optimistic on new recordings.
 
 | | All | Dinners (77) | AMI (72) | ICSI (100) |
 |---|---:|---:|---:|---:|

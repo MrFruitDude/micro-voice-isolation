@@ -1,4 +1,14 @@
-# Micro voice isolation
+# Micro voice isolation in machine code
+
+This branch contains a standalone Linux x86-64 version of Micro, a noise filter for speech recognition. The program reads 16 kHz mono PCM16 audio from standard input. It includes the network and needs AVX2 and FMA.
+
+[Source and benchmarks](binary/) · [Linux binaries](binary/linux-x86_64/) · [Micro 128 in ones and zeros](binary/linux-x86_64/micro-128-as-text.txt) · [Assembly branch](https://github.com/MrFruitDude/micro-voice-isolation/tree/assembly) · [Rust branch](https://github.com/MrFruitDude/micro-voice-isolation/tree/main)
+
+For 14 min 56 s of looped audio on an Intel i5-8400, Micro 128 used 145 ms of CPU time versus 210 ms for Rust 0.2.0. The 31% saving is for this batch test. See the [live call results](binary/README.md) for streaming.
+
+## Assembly reference
+
+The files below describe the assembly version this experiment started from.
 
 [![CI](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/assembly-ci.yml/badge.svg?branch=assembly)](https://github.com/MrFruitDude/micro-voice-isolation/actions/workflows/assembly-ci.yml) [![Release](https://img.shields.io/github/v/release/MrFruitDude/micro-voice-isolation?filter=asm-v*)](https://github.com/MrFruitDude/micro-voice-isolation/releases?q=asm-v)
 

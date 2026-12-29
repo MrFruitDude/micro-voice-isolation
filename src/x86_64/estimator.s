@@ -22,6 +22,7 @@ EIGHT magnitude, 0x7fffffff
 EIGHT below_half, 0x3effffff                            // the largest number below 0.5
 EIGHT ones, 0x00010001                                  // pairs of shorts
 EIGHT highest, 0x7f7fffff                               // the largest finite number
+EIGHT top_bits, 0x80808080                              // of every byte
 maximum_fall:   .long 0x3b449ba6                        // 0.003
 floor:          .long 0xc1200000                        // -10
 
@@ -138,12 +139,12 @@ EXPORT micro_features
 
 // ---------------------------------------------------------------------------------------------- matrix products
 //
-// Weights lie in tiles of 16 outputs, each two vectors for a pair of inputs. Up to 6 tiles are summed at the same time,
-// because their 12 sums fit in the registers. They lie side by side, pair by pair, and the scales and offsets of their
-// outputs follow them. So a step reads the whole network from front to back, once.
+// Weights lie in tiles of 16 outputs, each two vectors for a pair of inputs, or one if they are kept in 8 bits. Up to 6
+// tiles are summed at the same time, because their 12 sums fit in the registers. They lie side by side, pair by pair,
+// and the scales and offsets of their outputs follow them. So a step reads the whole network from front to back, once.
 // Every sum fits 32 bits, and a test checks it, so its order does not matter and the results are exact.
 //
-//     rdi inputs (shorts), rsi weights, rdx number of inputs, a multiple of 8, rcx tiles, r8 outputs (floats)
+//     rdi inputs (shorts), rsi weights, rdx number of inputs, a multiple of 16, rcx tiles, r8 outputs (floats)
 //     On return rsi points behind this matrix. Keeps rdi. Uses rax, r9 and r10.
 
 // The sum in ymm(4 + n) of one vector of weights, number \n of pair \p, times the pair in ymm0.
@@ -256,6 +257,117 @@ EXPORT micro_features
 LINEAR linear_16, 0
 LINEAR linear_8, 1
 
+// The same as linear_8 for Intel's processors, where only one port can unpack 8-bit weights and is always busy. Here
+// they stay packed. Other makers' processors keep linear_8, whose speed was measured on AMD.
+// The 32 bytes of a tile and a pair of inputs hold a + 128 in the even bytes, where a belongs to outputs 0 to 7, and h
+// in the odd bytes, for outputs 8 to 15. Read as shorts they are 256 h + a + 128, and shifted right by 8 they are h.
+// With A the sum of the first and H the sum of the second, the outputs are H and A - 256 H - 128 (the sum of the
+// inputs). Whatever overflows on the way cancels out, so this is exact too.
+
+// \operation for each tile, with its number and the registers of its two sums.
+.macro EACH_TILE tiles, operation, arguments:vararg
+    \operation 0, 4, 5, \arguments
+.if \tiles > 1
+    \operation 1, 6, 7, \arguments
+.endif
+.if \tiles > 2
+    \operation 2, 8, 9, \arguments
+    \operation 3, 10, 11, \arguments
+    \operation 4, 12, 13, \arguments
+    \operation 5, 14, 15, \arguments
+.endif
+.endm
+
+.macro CLEAR_PACKED t, a, h, tiles
+    vpxor   xmm\a, xmm\a, xmm\a
+    vpxor   xmm\h, xmm\h, xmm\h
+.endm
+
+.macro MULTIPLY_PACKED t, a, h, tiles, p
+    vmovdqu ymm1, [rsi + 32 * (\tiles * \p + \t)]
+    vpsraw  ymm2, ymm1, 8
+    vpmaddwd ymm1, ymm1, ymm0
+    vpmaddwd ymm2, ymm2, ymm0
+    vpaddd  ymm\a, ymm\a, ymm1
+    vpaddd  ymm\h, ymm\h, ymm2
+.endm
+
+.macro OUTPUT_PACKED t, a, h, tiles
+    vpslld  ymm1, ymm\h, 8
+    vpsubd  ymm\a, ymm\a, ymm1
+    vpsubd  ymm\a, ymm\a, ymm3
+    OUTPUT  \tiles, (2 * \t), \a
+    OUTPUT  \tiles, (2 * \t + 1), \h
+.endm
+
+// How far ahead of the sums weights are fetched, in bytes. The network in 8 bits is micro-128, which is larger than the
+// nearer caches. The processor fetches ahead by itself too, but not far enough. The smaller networks gain nothing.
+.equ AHEAD, 6144
+
+// The lines that begin within the weights of pair \p.
+.macro FETCH tiles, p
+.set line, (32 * \tiles * \p + 63) / 64 * 64
+.rept 3
+.if line < 32 * \tiles * (\p + 1)
+    prefetcht0 [rsi + AHEAD + line]
+.endif
+.set line, line + 64
+.endr
+.endm
+
+.macro KERNEL_PACKED tiles
+    EACH_TILE \tiles, CLEAR_PACKED, \tiles
+    mov     r9, rdi
+    mov     rax, rdx
+.p2align 4
+1:
+.irp p, 0, 1, 2, 3
+    FETCH   \tiles, \p
+    vpbroadcastd ymm0, [r9 + 4 * \p]
+    EACH_TILE \tiles, MULTIPLY_PACKED, \tiles, \p
+.endr
+    add     r9, 16
+    add     rsi, 128 * \tiles
+    sub     rax, 8
+    jnz     1b
+    EACH_TILE \tiles, OUTPUT_PACKED, \tiles
+    add     rsi, 128 * \tiles
+    add     r8, 64 * \tiles
+.endm
+
+.p2align 4
+linear_packed:
+    vmovdqa ymm2, [rip + ones]                          // 128 times the sum of the inputs, for every group
+    vpxor   xmm3, xmm3, xmm3
+    xor     eax, eax
+1:  vpmaddwd ymm1, ymm2, [rdi + 2 * rax]
+    vpaddd  ymm3, ymm3, ymm1
+    add     rax, 16
+    cmp     rax, rdx
+    jb      1b
+    vextracti128 xmm1, ymm3, 1
+    vpaddd  xmm3, xmm3, xmm1
+    vpshufd xmm1, xmm3, 0x4e
+    vpaddd  xmm3, xmm3, xmm1
+    vpshufd xmm1, xmm3, 0xb1
+    vpaddd  xmm3, xmm3, xmm1
+    vpslld  xmm3, xmm3, 7
+    vpbroadcastd ymm3, xmm3
+2:  cmp     rcx, 6
+    jb      3f
+    KERNEL_PACKED 6
+    sub     rcx, 6
+    jnz     2b
+    ret
+3:  cmp     rcx, 2
+    jb      4f
+    KERNEL_PACKED 2
+    sub     rcx, 2
+    jnz     2b
+    ret
+4:  KERNEL_PACKED 1
+    ret
+
 // ------------------------------------------------------------------------------------------------------ one step
 
 .equ WX, 0                          // 384 floats
@@ -274,9 +386,13 @@ EXPORT micro_predict
     lea     r14, [rdi + NET_WEIGHTS]
     lea     r13, [rsi + MEM_STATE]
     ADDRESS r15, linear_16
-    ADDRESS rax, linear_8
     cmp     r12d, 128
-    cmove   r15, rax
+    jne     1f
+    ADDRESS r15, linear_8
+    ADDRESS rax, linear_packed
+    cmp     dword ptr [rdi + NET_PACKED], 0
+    cmovne  r15, rax
+1:
 
     mov     rdi, rsi
     mov     rsi, rdx
@@ -382,7 +498,7 @@ tile_16:
     vcvttps2dq \x, \x
 .endm
 
-// Eight pairs at \from become eight pairs of bytes at \to.
+// Eight pairs at \from become eight pairs of bytes in \to.
 .macro COARSE_HALF from, to, largest
     vmovdqu ymm0, [\from]
     vpslld  ymm1, ymm0, 16
@@ -391,8 +507,7 @@ tile_16:
     vpslld  ymm0, ymm0, 16
     vpblendw ymm0, ymm1, ymm0, 0xaa
     vextracti128 xmm1, ymm0, 1
-    vpacksswb xmm0, xmm0, xmm1
-    vmovdqu [\to], xmm0
+    vpacksswb \to, xmm0, xmm1
 .endm
 
 // One tile in 8 bits: half the memory to read on every step, for a network that was trained with weights this coarse.
@@ -421,8 +536,16 @@ tile_8:
     vcvtdq2ps ymm2, ymm2
     vcvtdq2ps ymm3, ymm3
     vmovaps ymm7, [rip + magnitude]
-2:  COARSE_HALF rdi, rsi, ymm2
-    COARSE_HALF rdi + 32, rsi + 16, ymm3
+2:  COARSE_HALF rdi, xmm9, ymm2
+    COARSE_HALF rdi + 32, xmm10, ymm3
+    cmp     dword ptr [rbx + NET_PACKED], 0
+    je      3f
+    vpxor   xmm9, xmm9, [rip + top_bits]                // The same as adding 128. See linear_packed.
+    vpunpcklbw xmm0, xmm9, xmm10
+    vpunpckhbw xmm10, xmm9, xmm10
+    vmovdqa xmm9, xmm0
+3:  vmovdqu [rsi], xmm9
+    vmovdqu [rsi + 16], xmm10
     add     rdi, 64
     add     rsi, rcx
     sub     rdx, 2
@@ -587,6 +710,14 @@ EXPORT micro_network_load
     and     rbx, -64
     mov     [rbx + NET_BLOCK], rax
     mov     [rbx + NET_WIDTH], r14d
+    mov     r13, rbx                                    // cpuid writes to rbx.
+    xor     eax, eax
+    cpuid
+    xor     eax, eax
+    cmp     ebx, 0x756e6547                             // "Genu", of "GenuineIntel"
+    sete    al
+    mov     rbx, r13
+    mov     [rbx + NET_PACKED], eax
     lea     r13, [rbx + NET_WEIGHTS]
     vpxor   xmm8, xmm8, xmm8
     mov     r15, r14

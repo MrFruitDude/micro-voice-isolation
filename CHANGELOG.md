@@ -2,6 +2,11 @@
 
 New weights always get a new version number. Scores belong to the weights and settings they were measured with.
 
+## Not released yet
+
+- **About a quarter less processor time for `micro-128` on Intel**, for a long recording: 158 ms against 204 ms for 15 minutes of sound on an i5-8400. Its weights are no longer unpacked on every step, and they are fetched from memory a little earlier. `micro-32` and `micro-64` are as fast as before.
+- Processors of other makers keep the code of asm-v0.1.0. Every sample is the same on both.
+
 ## asm-v0.1.0 (2026-12-28)
 
 The first release of the assembly version. It has its own numbers, apart from those of the Rust version below.

@@ -1,6 +1,7 @@
 // Shared offsets. A network is a header and then its weights, in the order a step reads them.
 .equ NET_WIDTH, 0                   // 32, 64 or 128
 .equ NET_NARROW, 4                   // 1 if weights are kept in 8 bits. Only ARM on Linux asks.
+.equ NET_PACKED, 4                   // 1 if weights in 8 bits lie as Intel's processors like them. Only x86-64 asks.
 .equ NET_BLOCK, 8                    // What malloc gave. Only x86-64 needs it.
 .equ NET_WEIGHTS, 64
 

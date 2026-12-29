@@ -1,0 +1,69 @@
+# Micro as machine code, and a network written by hand
+
+Two experiments on top of the assembly version. Neither is released.
+
+## 1. The program, byte by byte
+
+`build.py` writes a finished Linux program for Intel and AMD: the ELF header, about 15 KB of instructions, the tables and the network. It needs
+Python and nothing else. No compiler, assembler or linker takes part. Every instruction is encoded in `x86.py`, and `build/micro-128.txt`
+lists each one with its bytes.
+
+```sh
+python3 binary/build.py                          # build/micro-32, build/micro-64, build/micro-128
+build/micro-128 <in.pcm >out.pcm                 # 16 kHz mono PCM16. No arguments, the network is inside
+python3 binary/same.py path/to/assembly/micro    # the same samples as the assembly version?
+python3 binary/check_encoding.py                 # does objdump read the bytes as they were meant?
+python3 binary/speed.py assembly=path/to/micro binary:own=build
+```
+
+The finished programs are in `linux-x86_64/`.
+
+**The samples are those of asm-v0.1.0, bit for bit:** 147 comparisons over the three sizes, with the test call, noise, silence, full scale, inputs of
+0 to 65,537 bytes, and pieces that end in the middle of a sample.
+
+Measured against asm-v0.1.0 and Rust 0.2.0 on an i5-8400 that was busy with other work (load 10 to 15), medians:
+
+| | micro-32 | micro-64 | micro-128 |
+|---|---:|---:|---:|
+| 15 minutes of sound in one go, Rust | 49 ms | 88 ms | 210 ms |
+| the same, assembly | 38 ms | 74 ms | 206 ms |
+| **the same, this** | **31 ms** | **66 ms** | **145 ms** |
+| Live call, 100 ms packets, assembly | 0.031% of a core | 0.039% | 0.062% |
+| **the same, this** | **0.029%** | **0.039%** | **0.052%** |
+| Its own cycles in that call, without the system's, against assembly | -20% | -12% | -26% |
+
+Being machine code is not what makes it faster: an assembler writes the same bytes. What does, and could go into the assembly version too:
+
+- **8-bit weights are never unpacked** (micro-128). Unpacking needs one port of the processor that nothing else can stand in for. Here 32 bytes hold two
+  weights of 16 outputs, `a + 128` in the even bytes and `h` in the odd ones. As shorts they are `256 h + a + 128`, and shifted right by 8 they are `h`. Two
+  sums and one correction at the end give both, exactly.
+- **Weights are fetched 6 KB ahead of the sums** (micro-128, 1.5 KB in micro-64). Saves another 15 to 18% of the cycles in micro-128.
+- **One size, one sample rate**, so nothing is looked up or decided on the way, and no C library, so starting costs almost nothing.
+
+Limits: Linux on x86-64 with AVX2 and FMA, 16 kHz, the settings each network was scored with, no library. Speed was measured on one processor only.
+
+## 2. Weights without training
+
+`handmade.py` writes a network in the format of micro-32 from rules in decibels and frames. 62 of its weights are not zero. Its docstring explains
+every unit. In short: remember how loud the caller gets, and open only for sound that comes close to it and stands out from the noise.
+
+- `hand-1.nfw` was fixed before anything was scored.
+- `hand-2.nfw` has five settings changed by hand after 20 tries, looking at ICSI meetings, callers far away and callers alone. The dinners and the AMI meetings
+  were not looked at.
+
+```sh
+python3 binary/handmade.py hand.nfw strict=12 lax=30 linger=0.98 rest=5.5 attack=0.35     # hand-2.nfw again
+build/micro hand.nfw <in.pcm >out.pcm                                                     # any Micro program runs it
+python3 binary/build.py binary/hand-2.nfw                                                 # or make it a program of its own
+```
+
+A guess at the wrong words of 100, from how long the gate is wrongly open or shut on 264 real recordings. It is no recognizer, and it has misjudged
+networks trained for a short time. Word error is still to be measured.
+
+| | Dinners | ICSI | AMI | Distant callers cut off |
+|---|---:|---:|---:|---:|
+| hand-1 | 33.6 | 27.2 | 29.4 | 16.7% |
+| **hand-2** | **28.4** | **10.2** | **28.2** | **0.6%** |
+| micro-64, trained | 27.3 | 14.2 | 29.4 | 0.0% |
+| micro-32, trained | 13.1 | 6.1 | 20.4 | 20.4% |
+| micro-128, trained | 12.2 | 7.0 | 16.1 | 0.0% |

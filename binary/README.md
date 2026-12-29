@@ -42,6 +42,8 @@ The speedup comes from how the program handles weights and input. The assembly b
 - **Weights are fetched 6 KB ahead of the sums** (micro-128, 1.5 KB in micro-64). Saves another 15 to 18% of the cycles in micro-128.
 - **One size, one sample rate**, so nothing is looked up or decided on the way, and no C library, so starting costs almost nothing.
 
+**16 ms instead of 48:** `python3 binary/build.py delay=16` writes programs in which a sample waits 16 ms at most. They end in `-16ms`, and [micro-128-16ms](linux-x86_64/micro-128-16ms) is ready to run. The network is the same. 147 comparisons with the assembly version at the same delay show the same samples, bit for bit (`binary/same.py path/to/assembly/micro delay=16`, with an assembly version that knows the setting). Only `micro-128` was tested with less delay. It costs about 0.1 points of word error for one person alone and about one more lost first word in 100 beginnings.
+
 Limits: Linux on x86-64 with AVX2 and FMA, 16 kHz, the settings each network was scored with, no library. Speed was measured on one processor only.
 
 ## 2. Weights without training

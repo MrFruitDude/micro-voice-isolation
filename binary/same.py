@@ -1,7 +1,8 @@
-"""Do the finished programs write exactly the samples of the assembly version? same.py ASSEMBLY_PROGRAM [RECORDING.pcm ...]
+"""Do the finished programs write exactly the samples of the assembly version? same.py ASSEMBLY_PROGRAM [delay=16] [RECORDING.pcm ...]
 
 Every recording goes in whole, and in pieces that end in the middle of samples. Without recordings: the test call, made signals and the
-shortest inputs. Prints the first difference if there is one.
+shortest inputs. Prints the first difference if there is one. delay=16 compares the programs of `build.py delay=16`, which needs an assembly
+version that knows the setting.
 """
 
 import os
@@ -13,6 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 assembly, files = sys.argv[1], sys.argv[2:]
+soon = "delay=16" in files
+files = [f for f in files if f != "delay=16"]
 draw = random.Random(1)
 call = (ROOT / "tests/data/call.pcm").read_bytes()
 short = lambda v: struct.pack(f"<{len(v)}h", *v)
@@ -54,7 +57,7 @@ def pieces(command, data):
 
 bad = checks = 0
 for width in (32, 64, 128):
-    program, old = [str(ROOT / f"build/micro-{width}")], [assembly, str(ROOT / f"weights/micro-{width}.nfw")]
+    program, old = [str(ROOT / f"build/micro-{width}{'-16ms' * soon}")], [assembly, str(ROOT / f"weights/micro-{width}.nfw")] + ["delay=16"] * soon
     for name, data in sounds.items():
         want = whole(old, data)
         for way in (whole, pieces) if len(data) < 300000 else (whole,):

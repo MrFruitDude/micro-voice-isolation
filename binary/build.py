@@ -1,4 +1,4 @@
-"""Writes Micro as a finished Linux program for Intel and AMD, byte by byte: build.py [32|64|128|FILE.nfw ...]
+"""Writes Micro as a finished Linux program for Intel and AMD, byte by byte: build.py [delay=48|16] [32|64|128|FILE.nfw ...]
 
 No compiler, assembler or linker takes part, and no library is inside. The file is the ELF header, about 15 KB of instructions, the tables and
 the network in the order a step reads it. It takes 16 kHz mono PCM16 on standard input and has no arguments:
@@ -6,7 +6,7 @@ the network in the order a step reads it. It takes 16 kHz mono PCM16 on standard
     build/micro-128 <in.pcm >out.pcm
 
 It writes the samples of `build/micro weights/micro-128.nfw`, bit for bit. build/micro-128.txt lists every instruction with its bytes. A FILE.nfw of
-the same format, such as one from handmade.py, becomes build/FILE.
+the same format, such as one from handmade.py, becomes build/FILE. After delay=16 a sample waits 16 ms at most instead of 48, and the name ends in -16ms.
 """
 
 import re
@@ -105,8 +105,9 @@ def stream(matrix, sizes, narrow):
 
 
 class Program:
-    def __init__(self, width, file=None):
-        self.width, self.narrow, self.file = width, width == 128, file
+    def __init__(self, width, file=None, delay=48):
+        assert delay in (16, 48)
+        self.width, self.narrow, self.file, self.soon = width, width == 128, file, delay == 16
         self.c = Code(CODE_AT + 64 + 3 * 56)
         self.pool, self.known, self.at = bytearray(), {}, 0
         self.t = tables()
@@ -516,9 +517,10 @@ class Program:
             c.v("addps", 2, 2, 1, **x)
         # xmm2 holds the taps. The first quarter glides to them from those of the last block.
         c.v("loadps", 11, None, self.all(1, "h"))
-        c.mov(RSI, R14)
+        # With 16 ms a decision is for the 256 samples before it and the 256 after. Those after come in later, see `some`.
+        c.lea(RSI, Mem(R14, 2 * HOP)) if self.soon else c.mov(RSI, R14)
         c.mov(RDI, R13)
-        c.set(RCX, 32)
+        c.set(RCX, 16 if self.soon else 32)
         c.test(R15)
         c.jump("steady", "nz")
         c.v("loadps", 3, None, self.last, **x)
@@ -547,7 +549,7 @@ class Program:
         c.sub(RCX, 1)
         c.jump("glide", "nz")
         c.v("loadps", 2, None, self.last, **x)
-        c.set(RCX, 24)
+        c.set(RCX, 8 if self.soon else 24)
         c.label("steady")
         c.v("storeps", 2, None, self.last, **x)
         c.v("ptest", 2, None, 2, **x)
@@ -625,6 +627,8 @@ class Program:
         c.call("block")
         c.sub(R12, 2 * HOP)
         c.label("enough")
+        if self.soon:
+            c.call("some")
         c.cmp(R12, 2 * HOP)
         c.jump("blocks", "ae")
         c.call("write")
@@ -636,9 +640,14 @@ class Program:
         c.note("the rest, followed by silence")
         c.raw([0x49, 0x83, 0xE4, 0xFE], "and r12, -2")
         c.mov(RDX, R12)
-        c.lea(RAX, Mem(R12, HOP))
-        c.test(R15)
-        c.cmov(4, RDX, RAX, "e")
+        if self.soon:
+            c.mov(RAX, self.given)
+            c.subr(RDX, RAX)
+            c.subr(RDX, RAX)
+        else:
+            c.lea(RAX, Mem(R12, HOP))
+            c.test(R15)
+            c.cmov(4, RDX, RAX, "e")
         c.mov(self.left, RDX)
         c.label("more")
         c.raw(c._rex(1, 0, RBP) + b"\x83" + c._rm(7, self.left) + b"\0", f"cmp {self.left}, 0")
@@ -650,6 +659,9 @@ class Program:
         c.raw([0xF3, 0xAA], "rep stosb")
         c.lea(R14, self.sound_in)
         c.lea(R13, self.sound_out)
+        if self.soon:
+            c.set(R12, 2 * HOP)
+            c.call("some")
         c.call("block")
         c.set(R12, 0)
         c.lea(RAX, self.sound_out)
@@ -706,17 +718,52 @@ class Program:
         c.label("written")
         c.ret()
 
+        if self.soon:
+            c.align(32)
+            c.label("some")
+            c.note("up to 256 samples after the newest decision, as soon as the 3 behind each are here. Before the first decision they are silence")
+            c.mov(RAX, R12)
+            c.shift(RAX, True, 1)
+            c.sub(RAX, SIDE)
+            c.set(RDX, HOP // 2)
+            c.cmpr(RAX, RDX)
+            c.cmov(15, RAX, RDX, "g")
+            c.mov(RDX, self.given)
+            c.mov(RCX, RAX)
+            c.subr(RCX, RDX)
+            c.jump("nothing", "le")
+            c.mov(self.given, RAX)
+            c.lea(RSI, Mem(R14, HOP, RDX))
+            c.addr(RSI, RDX)
+            c.mov(RDI, R13)
+            c.addr(R13, RCX)
+            c.addr(R13, RCX)
+            c.add(RCX, 15)
+            c.shift(RCX, True, 4)
+            c.v("loadps", 11, None, self.all(1, "h"))
+            c.v("loadps", 2, None, self.last, wide=False)
+            c.jump("steady")
+            c.label("nothing")
+            c.ret()
+
         c.align(32)
         c.label("block")
-        c.note("one block of 32 ms at r14, to r13. Both move on. The first block's first half lies before the call, so it is given to nobody")
+        c.note("one block of 32 ms at r14, to r13. Both move on. " + ("The last 3 samples wait for those behind them" if self.soon else "The first block's first half lies before the call, so it is given to nobody"))
         self.spectrum()
         self.features()
         self.predict()
-        c.mov(RAX, R15)
-        c.shift(RAX, False, 9)
-        c.subr(R13, RAX)
-        c.call("sound")
-        c.add(R13, 2 * HOP)
+        if self.soon:
+            c.call("sound")
+            c.add(R13, 2 * (HOP // 2 - SIDE))
+            c.set(RAX, SIDE)
+            c.neg(RAX)
+            c.mov(self.given, RAX)
+        else:
+            c.mov(RAX, R15)
+            c.shift(RAX, False, 9)
+            c.subr(R13, RAX)
+            c.call("sound")
+            c.add(R13, 2 * HOP)
         c.add(R14, 2 * HOP)
         c.set(R15, 0)
         c.ret()
@@ -733,6 +780,8 @@ class Program:
             ("inputs", 160), ("power", 512), ("hidden", 256), ("context", 768), ("start", 128), ("change", 128), ("wx", 1536), ("rh", 1536), ("spill", 80 * 32),
         ):  # fmt: skip
             self.room(name, size)
+        if self.soon:
+            self.room("given", 32)  # the next sample to give, counted from the start of the block that is coming in
         self.room("sound_in", CARRY + 2 * HOP + READ + 64)
         self.room("before_out", HOP)
         self.room("sound_out", 2 * HOP + READ + 2 * HOP)
@@ -770,12 +819,20 @@ class Program:
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    for what in sys.argv[1:] or ["32", "64", "128"]:
+    delay, whats = 48, []
+    for what in sys.argv[1:]:
+        if what.startswith("delay="):
+            delay = int(what[6:])
+        else:
+            whats.append(what)
+    for what in whats or ["32", "64", "128"]:
         if what.isdigit():
-            program, path = Program(int(what)), OUT / f"micro-{what}"
+            program, path = Program(int(what), None, delay), OUT / f"micro-{what}"
         else:
             width = next(w for w in (32, 64, 128) if 24 * w * w + 360 * w + 128 == Path(what).stat().st_size)
-            program, path = Program(width, what), OUT / Path(what).stem
+            program, path = Program(width, what, delay), OUT / Path(what).stem
+        if delay != 48:
+            path = path.with_name(f"{path.name}-{delay}ms")
         data, listing, (code, table, weights) = program.build()
         path.write_bytes(data)
         path.chmod(0o755)

@@ -5,12 +5,14 @@ MICRO_BUILD names the folder of the build to test, if it is not build/.
 
 import array
 import ctypes as C
+import hashlib
 import math
 import os
 import pathlib
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -107,6 +109,41 @@ def table(name):
 
 
 class Test(unittest.TestCase):
+    def test_four_bit_downloads(self):
+        """Each compact file expands to the scored weights and reproduces the reference call."""
+        fixture = ROOT / "tests/data"
+        call = (fixture / "call.pcm").read_bytes()
+        expected = {name: digest for digest, name in
+                    (line.split() for line in (fixture / "int4.sha256").read_text().splitlines())}
+        names = {f"micro-{w}-int4{suffix}" for w in WIDTHS for suffix in ("", "-tuned")}
+        self.assertEqual(set(expected), names)
+        self.assertEqual({p.stem for p in (ROOT / "weights").glob("*.mlb")}, names)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in sorted(names):
+                with self.subTest(name=name):
+                    compact = ROOT / "weights" / (name + ".mlb")
+                    native = pathlib.Path(tmp) / (name + ".nfw")
+                    subprocess.run([sys.executable, ROOT / "scripts/unpack-int4.py", compact, native], check=True)
+                    self.assertTrue(native.read_bytes() == compact.with_suffix(".nfw").read_bytes())
+                    out = subprocess.run([PROGRAM, native], input=call, stdout=subprocess.PIPE, check=True).stdout
+                    self.assertEqual(len(out), len(call))
+                    self.assertEqual(hashlib.sha256(out).hexdigest(), expected[name])
+
+    def test_unpacker_rejects_bad_files_and_preserves_existing_outputs(self):
+        compact = ROOT / "weights/micro-32-int4.mlb"
+        data = compact.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            source, out = (pathlib.Path(tmp) / name for name in ("input.mlb", "output.nfw"))
+            command = [sys.executable, ROOT / "scripts/unpack-int4.py", source, out]
+            for damaged in (data[:4], b"bad!" + data[4:], data[:-1], data + b"\0"):
+                source.write_bytes(damaged)
+                self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+                self.assertFalse(out.exists())
+            source.write_bytes(data)
+            out.write_bytes(b"keep")
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            self.assertEqual(out.read_bytes(), b"keep")
+
     def test_output_matches_the_scored_filters(self):
         """The published scores belong to exact outputs."""
         call = pcm("call")

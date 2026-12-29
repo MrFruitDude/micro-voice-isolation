@@ -48,13 +48,21 @@ jobs:
           merge-multiple: true
       - name: Package
         run: |
+          mkdir -p dist
+          models="micro-int4-$GITHUB_REF_NAME"
+          git archive --format=zip --prefix="$models/" -o "dist/$models.zip" HEAD \
+            README.md LICENSE NOTICE METHOD.md CHANGELOG.md benchmark/INT4.md \
+            assets/int4-by-model.png results/int4-*.csv scripts/unpack-int4.py \
+            weights/*-int4*.nfw weights/*.mlb
+          unzip -tq "dist/$models.zip"
           for target in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64 windows-x86_64; do
             name="micro-voice-isolation-$GITHUB_REF_NAME-$target"
             exe=micro; if [ "$target" = windows-x86_64 ]; then exe=micro.exe; fi
-            mkdir -p "dist/$name/weights"
+            mkdir -p "dist/$name/weights" "dist/$name/scripts"
             cp "build/$target/$exe" "build/$target/libmicro.a" README.md METHOD.md CHANGELOG.md LICENSE NOTICE "dist/$name/"
             chmod +x "dist/$name/$exe"
-            cp weights/*.nfw "dist/$name/weights/"
+            cp weights/*.nfw weights/*.mlb "dist/$name/weights/"
+            cp scripts/unpack-int4.py "dist/$name/scripts/"
             if [ "$target" = windows-x86_64 ]; then (cd dist && zip -qr "$name.zip" "$name")
             else COPYFILE_DISABLE=1 tar --no-xattrs -czf "dist/$name.tar.gz" -C dist "$name"; fi
             rm -r "dist/$name"
@@ -85,10 +93,17 @@ jobs:
           path: dist
       - name: Weights on their own, and checksums for everything
         run: |
-          cp weights/*.nfw dist/
+          cp weights/*.nfw weights/*.mlb scripts/unpack-int4.py dist/
           cd dist
-          [ "$(ls *.tar.gz *.zip | wc -l)" -eq 5 ]
-          sha256sum * >../SHA256SUMS
+          test -s "micro-int4-$GITHUB_REF_NAME.zip"
+          shopt -s nullglob
+          programs=(micro-voice-isolation-*.tar.gz micro-voice-isolation-*.zip)
+          native=(*.nfw)
+          compact=(*.mlb)
+          test "${#programs[@]}" -eq 5
+          test "${#native[@]}" -eq 9
+          test "${#compact[@]}" -eq 6
+          sha256sum -- * >../SHA256SUMS
           mv ../SHA256SUMS .
           cat SHA256SUMS
       - name: Sign where the files came from

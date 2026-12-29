@@ -6,6 +6,26 @@ A tiny streaming filter for voice calls, written entirely in assembly, for Linux
 
 It is built for speech recognition, not for listening. It turns sound down and cannot restore a damaged voice.
 
+## Optional 4-bit models
+
+[Download all six models](https://github.com/MrFruitDude/micro-voice-isolation/releases/download/asm-v0.2.0/micro-int4-asm-v0.2.0.zip) or [get a program with all nine networks](https://github.com/MrFruitDude/micro-voice-isolation/releases/tag/asm-v0.2.0). The original three files are unchanged.
+
+**Try `weights/micro-128-int4.nfw` first.** It made 2,781 word errors on 521 meeting clips, against 2,824 for the original. The small difference could be sampling variation. The compact file saves 68.7% on storage. CPU time after unpacking was within 1% of the original on Apple M4 Max.
+
+| Model | Direct 4-bit | Tuned 4-bit | Compact size each |
+|---|---|---|---:|
+| Micro-32 | `micro-32-int4.nfw` | `micro-32-int4-tuned.nfw` | 16.0 kB |
+| Micro-64 | `micro-64-int4.nfw` | `micro-64-int4-tuned.nfw` | 44.2 kB |
+| Micro-128 | `micro-128-int4.nfw` | `micro-128-int4-tuned.nfw` | 137.5 kB |
+
+The [program](#use-it) reads the ready-to-run `.nfw` files directly. For a smaller download, get the matching `.mlb` file and [unpacker](https://github.com/MrFruitDude/micro-voice-isolation/releases/download/asm-v0.2.0/unpack-int4.py). Run this once in the folder containing both files with Python 3.9 or newer. No extra packages are needed.
+
+```sh
+python3 unpack-int4.py micro-128-int4.mlb micro-128-int4.nfw
+```
+
+[All nine models compared on the same calls](https://github.com/MrFruitDude/micro-voice-isolation/blob/asm-v0.2.0/benchmark/INT4.md). The separate results below describe the original networks.
+
 ## Results
 
 **Which size?** Use `micro-128` when other people may be talking. It is new in 0.2 and made the fewest errors on real meetings. `micro-32` is close behind there at a twelfth of the size, but only for callers close to the microphone. `micro-64` is still the 0.1 network and lets more of a real room through than either.

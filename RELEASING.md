@@ -11,6 +11,8 @@ The [release workflow](.github/workflows/assembly-release.yml) checks the tag ag
 
 **New weights:** replace the files in `weights/`, their checkpoints, the scores in the README and `results/`, and the expected output in `tests/data/`. The test in `tests/test_micro.py` fails until the filter's output matches the version that was scored.
 
+For the optional 4-bit variants, the `.mlb` files are the compact checkpoints. Keep each beside its expanded `.nfw` under the same name. Record the SHA-256 of the scored program's output on `tests/data/call.pcm` at 16 kHz in `tests/data/int4.sha256`. CI checks both converters against the expanded files and each platform against those output hashes. The model-only ZIP includes all six pairs, the unpacker and the meeting results.
+
 **Check a download:**
 
 ```sh

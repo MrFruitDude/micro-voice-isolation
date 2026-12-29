@@ -97,7 +97,9 @@ jobs:
       - run: |
           python3 -m venv .venv
           .venv/bin/pip install -q ruff==0.14.0 --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
-      - run: .venv/bin/ruff check --select E9,F training benchmark
+      - run: .venv/bin/ruff check --select E9,F training benchmark scripts/unpack-int4.py
+      - name: Check the 4-bit codec against all six downloads
+        run: .venv/bin/python training/test_littlebit.py
       - name: The checkpoints pack into the published weights
         run: |
           for w in 64 128; do
@@ -105,4 +107,10 @@ jobs:
             cmp /tmp/micro-$w.nfw weights/micro-$w.nfw
           done
       - name: The published tables can be rebuilt
-        run: for f in results/[!e]*.csv; do .venv/bin/python benchmark/score.py table "$f"; done
+        run: |
+          for f in results/[!e]*.csv; do
+            case "$f" in
+              results/int4-speed.csv|results/int4-unpack.csv) continue ;; # CPU timings, not word counts
+            esac
+            .venv/bin/python benchmark/score.py table "$f"
+          done

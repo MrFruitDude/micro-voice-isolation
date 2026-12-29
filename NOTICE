@@ -25,8 +25,8 @@ Micro. Nearfield's notice:
 Audio the weights were trained on
 ---------------------------------
 None of the training audio is included. tests/data/call.pcm is an 8 s simulated
-call mixed from LibriSpeech dev-clean and RIRS_NOISES, and the other files beside
-it are filtered copies of it.
+call mixed from LibriSpeech dev-clean and RIRS_NOISES, and the other PCM files
+beside it are filtered copies of it.
 
 - LibriSpeech (https://www.openslr.org/12/) and Mini LibriSpeech
   (https://www.openslr.org/31/) by Vassil Panayotov, Guoguo Chen, Daniel Povey
@@ -51,7 +51,10 @@ and sounds were removed. The recordings are not included.
 results/real-meetings-172.csv also holds scores on the AMI Meeting Corpus
 (https://groups.inf.ed.ac.uk/ami/corpus/), CC BY 4.0.
 
-results/real-meetings-521.csv holds scores on other clips of the AMI Meeting Corpus
+results/int4-icsi-115.csv contains word counts from the ICSI test above.
+
+results/real-meetings-521.csv and results/int4-meetings-521.csv hold scores
+on other clips of the AMI Meeting Corpus
 and on NOTSOFAR-1 (https://github.com/microsoft/NOTSOFAR1-Challenge) by Alon Vinnikov
 and others, CC BY 4.0. The clips were cut and sent through Opus. Neither the
 recordings nor their transcripts are included.

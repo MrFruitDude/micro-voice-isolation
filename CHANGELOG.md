@@ -2,13 +2,30 @@
 
 New weights always get a new version number. Scores belong to the weights and settings they were measured with.
 
-## Not released yet
+## asm-v0.2.0 (2026-12-29)
 
-- **About a quarter less processor time for `micro-128` on Intel**, for a long recording: 158 ms against 204 ms for 15 minutes of sound on an i5-8400. Its weights are no longer unpacked on every step, and they are fetched from memory a little earlier. `micro-32` and `micro-64` are as fast as before.
-- Processors of other makers keep the code of asm-v0.1.0. Every sample is the same on both.
-- **The delay can be shorter:** `delay=16` for the program, `micro_set_delay` for the library, from 1 to 48 ms. 48 stays the default, and there every sample is the same as before. The networks are the same too.
+Six optional 4-bit models, direct and tuned versions of Micro-32, Micro-64 and Micro-128. The three original models are unchanged.
 
-What 16 ms costs `micro-128`, on made calls of read speech in measured rooms that had no part in choosing it. Word error in %, Parakeet TDT 0.6B v2, with 95% intervals of the difference:
+**[Download all six models](https://github.com/MrFruitDude/micro-voice-isolation/releases/download/asm-v0.2.0/micro-int4-asm-v0.2.0.zip)** or pick a program below for Linux, macOS or Windows. Each program comes with all nine ready-to-use `.nfw` files. For the smallest download, choose a single `.mlb` file and [unpack it once](https://github.com/MrFruitDude/micro-voice-isolation/blob/asm-v0.2.0/benchmark/INT4.md) with Python 3. No extra packages required.
+
+- **Start with `micro-128-int4.nfw` for accuracy.** It had the fewest errors on 521 meeting clips, 2,781 against the original's 2,824 (8.96% vs 9.10%). That small lead could be sampling variation. The compact file is 68.7% smaller.
+- **Tuned Micro-64** reduced word error from 13.02% to 10.56% when others spoke, but it missed more caller words. Both 4-bit versions of Micro-32 lost words on solo speech.
+- **Storage savings only.** The filter uses the expanded weights. All six ran within 1% of their originals on Apple M4 Max with 20 ms packets.
+
+[Meeting results, timing and limitations](https://github.com/MrFruitDude/micro-voice-isolation/blob/asm-v0.2.0/benchmark/INT4.md)
+
+![Word error, file size and CPU time for all nine models](https://raw.githubusercontent.com/MrFruitDude/micro-voice-isolation/asm-v0.2.0/assets/int4-by-model.png)
+
+### Intel performance
+
+- **Original Micro-128 used 23% less CPU time on Intel.** Processing 15 minutes of audio on an i5-8400 took 158 ms, down from 204 ms. The filter keeps weights packed between steps and fetches them earlier. Micro-32 and Micro-64 ran as fast as before.
+- Other processors keep the existing weight calculations. The three original models produced the same samples as before.
+
+### Adjustable delay
+
+Use `delay=16` on the command line or `micro_set_delay` in the library to shorten the delay. The range is 1 to 48 ms. The default remains 48 ms, which is the setting used for all six 4-bit benchmarks.
+
+The following comparison used the original Micro-128 on simulated calls with read speech. The measured rooms were held out of model selection. The table shows Parakeet TDT 0.6B v2 word error rates and missed first words, with 95% intervals for the differences.
 
 | | 48 ms | 16 ms | Difference |
 |---|---:|---:|---:|
@@ -19,7 +36,7 @@ What 16 ms costs `micro-128`, on made calls of read speech in measured rooms tha
 | First words lost of 100, alone | 3.55 | 4.30 | +0.75 [+0.25, +1.30] |
 | First words lost of 100, another person talking | 8.92 | 9.88 | +0.96 [+0.31, +1.64] |
 
-The limits were set before each test. The first test missed one of six: with another person talking, the interval had to stay below +1.0, and 125 clips were too few to show that. The second, larger test was made for that question and passed. `micro-32` and `micro-64` were not tested with less delay.
+The limits were set before each test. The first test missed one of six limits. With another person talking, the interval had to stay below +1.0. The 125 clips were too few to show that. The second, larger test was made for that question and passed. `micro-32` and `micro-64` were not tested with less delay.
 
 ## asm-v0.1.0 (2026-12-28)
 

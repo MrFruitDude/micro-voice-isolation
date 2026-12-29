@@ -1,4 +1,4 @@
-// micro WEIGHTS [rate=16000] [mask=0.95]: mono little-endian PCM16 on stdin and stdout.
+// micro WEIGHTS [rate=16000] [mask=0.95] [delay=48]: mono little-endian PCM16 on stdin and stdout.
 
 .equ LARGEST_FILE, 439424           // micro-128
 .equ READ_BYTES, 8192
@@ -9,13 +9,14 @@
 .include "arm64/platform.inc"
 
 READ_ONLY
-usage:          .asciz "usage: micro WEIGHTS [rate=16000] [mask=0.95] <in.pcm >out.pcm"
+usage:          .asciz "usage: micro WEIGHTS [rate=16000] [mask=0.95] [delay=48] <in.pcm >out.pcm"
 unknown:        .asciz "unknown argument"
 prefix:         .asciz "micro: "
 colon:          .asciz ": "
 newline:        .asciz "\n"
 rate_key:       .asciz "rate="
 mask_key:       .asciz "mask="
+delay_key:      .asciz "delay="
 standard_in:    .asciz "standard input"
 standard_out:   .asciz "standard output"
 
@@ -43,7 +44,7 @@ ZEROED ready_end, 8, 3
 .endm
 
 // x19 filter, x23 odd bytes held, x24 where the end of what is ready is kept, x25 weights, x26 network, x27 arguments left, x28 next
-// argument. On the stack: the two pointers that come back from the library and the settings.
+// argument. On the stack: the two pointers that come back from the library, the settings, the rate and the delay.
 EXPORT main
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
@@ -96,7 +97,9 @@ EXPORT main
     add     x0, sp, #16
     bl      micro_settings
 
-    mov     w20, #16000
+    mov     w9, #16000
+    mov     w10, #48
+    stp     w9, w10, [sp, #40]
     add     x28, x28, #16
     sub     x27, x27, #2
 3:  cbz     x27, 6f
@@ -106,12 +109,21 @@ EXPORT main
     ADDRESS x1, rate_key
     mov     x2, #5
     CALL_C  strncmp
+    add     x21, x25, #5
+    add     x22, sp, #40
+    cbz     w0, 5f
+    mov     x0, x25
+    ADDRESS x1, delay_key
+    mov     x2, #6
+    CALL_C  strncmp
+    add     x21, x25, #6
+    add     x22, sp, #44
     cbnz    w0, 4f
-    ldrb    w9, [x25, #5]                               // A number starts with a digit. The library allows more.
+5:  ldrb    w9, [x21]                                   // A number starts with a digit. The library allows more.
     sub     w9, w9, #'0'
     cmp     w9, #9
     b.hi    fail_argument
-    add     x0, x25, #5
+    mov     x0, x21
     add     x1, sp, #8
     mov     w2, #10
     CALL_C  strtoul
@@ -120,7 +132,7 @@ EXPORT main
     cbnz    w9, fail_argument
     lsr     x9, x0, #32
     cbnz    x9, fail_argument
-    mov     w20, w0
+    str     w0, [x22]
     b       3b
 4:  mov     x0, x25
     ADDRESS x1, mask_key
@@ -141,11 +153,15 @@ EXPORT main
 
 6:  add     x0, sp, #8
     mov     x1, x26
-    mov     w2, w20
+    ldr     w2, [sp, #40]
     add     x3, sp, #16
     bl      micro_new
     cbnz    w0, fail_filter
     ldr     x19, [sp, #8]
+    mov     x0, x19
+    ldr     w1, [sp, #44]
+    bl      micro_set_delay
+    cbnz    w0, fail_filter
     mov     x23, #0
     ADDRESS x24, ready_end
     ADDRESS x9, ready

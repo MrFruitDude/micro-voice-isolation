@@ -23,12 +23,17 @@
 .equ SET_RELEASE, 16                //   what remains of the gate score after each 32 ms, so word endings survive
 .equ SET_MASK, 20                   //   how strongly the 8 band gains act while the gate is open, 0 to 1
 .equ F_HOP, 40                      // int: samples in 32 ms
-.equ F_FILLED, 44                   // int: samples of the next block that are here already
-.equ F_FIRST, 48                    // int: 1 until a block has gone through
-.equ F_HOLD, 52                     // float: the gate score
-.equ F_LAST, 64                     // 4 floats: the taps at the end of the last block
-.equ F_MEMORY, 80
-.equ F_INPUT, 960                   // SIDE + hop / 2 + hop shorts, then room to read past them
+.equ F_DELAY, 44                    // int: a sample leaves at the latest this many samples after it came in
+.equ F_RATE, 48                     // int: samples in a second
+.equ F_FILLED, 52                   // int: samples of the next block that are here already. All from here on is the call's.
+.equ F_GIVEN, 56                    // int: the next sample to give back, counted from the start of that block
+.equ F_FIRST, 60                    // int: 1 until the first decision
+.equ F_HOLD, 64                     // float: the gate score
+.equ F_NEW, 80                      // 4 floats: the taps of the newest decision
+.equ F_OLD, 96                      // 4 floats: those of the one before, where the glide starts
+.equ F_MEMORY, 112
+.equ F_INPUT, 992                   // SIDE + hop / 2 shorts from before the block, the block, then room to read past it
 .equ SIDE, 3                        // The filter reaches 3 samples to each side.
 .equ MAX_HOP, 1536
-.equ F_SIZE, 960 + 2 * (SIDE + MAX_HOP / 2 + MAX_HOP) + 34
+.equ LONGEST_DELAY, 48              // ms. More would need more sound from before the block.
+.equ F_SIZE, 992 + 2 * (SIDE + MAX_HOP / 2 + MAX_HOP) + 34

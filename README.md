@@ -180,7 +180,9 @@ void micro_free(Micro *);
 void micro_network_free(Network *);  // after the last filter that uses it
 ```
 
-[src/arm64/filter.s](src/arm64/filter.s) describes these and four smaller ones: `micro_reset`, `micro_pending`, `micro_delay_samples` and `micro_settings`.
+[src/arm64/filter.s](src/arm64/filter.s) describes these and five smaller ones: `micro_reset`, `micro_pending`, `micro_delay_samples`, `micro_set_delay` and `micro_settings`.
+
+**Less delay:** a sample waits 48 ms at most. `micro_set_delay(filter, 16)` or `delay=16` on the command line makes that 16 ms, and any number from 1 to 48 works. Only `micro-128` was tested with less, at 16 ms. The price is small: about 0.1 points of word error for one person alone, and about one more lost first word in 100 beginnings. [CHANGELOG.md](CHANGELOG.md) has the numbers.
 
 It accepts 8, 16, 24, 32, 44.1 and 48 kHz. All scores above were measured at 16 kHz.
 

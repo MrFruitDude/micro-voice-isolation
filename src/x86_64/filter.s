@@ -76,15 +76,136 @@ error_other:    .asciz "unknown error"
     add     rdi, 32
 .endm
 
-// r12 is the filter. One block of input is complete: filter one block of sound and give it to the listener.
+// Every 32 ms a block of input is complete and gives a decision. A sample leaves at the latest `delay` samples after it
+// came in, under the newest decision there is at that moment. With 48 ms that decision has always heard 16 ms or more
+// beyond the sample.
+
+// r12 is the filter. Gives the listener every sample the newest decision is meant for, as soon as the 3 samples behind it
+// are here. In: edi when that decision was made, counted from the start of the block, r13 the most samples to give, r14
+// the listener, r15 its context. Out: rax samples given.
+.equ CHANGE, 0                      // 4 floats
+.equ CHANGES, 32                    // 4 x 8 floats
+.equ GLIDING, 160                   // the taps of 16 samples
+.equ OUTPUT, 416                    // one block of samples
+.equ GIVE_SIZE, 416 + 2 * MAX_HOP + 64
+.p2align 4
+give:
+    ENTER   give, GIVE_SIZE
+    mov     r8d, [r12 + F_HOP]
+    mov     ecx, r8d
+    add     ecx, edi
+    sub     ecx, [r12 + F_DELAY]                        // from here on the next decision comes in time
+    mov     eax, [r12 + F_FILLED]
+    sub     eax, SIDE
+    cmp     ecx, eax
+    cmovg   ecx, eax
+    movsxd  rdx, dword ptr [r12 + F_GIVEN]
+    xor     eax, eax
+    sub     ecx, edx                                    // samples to go
+    jle     9f
+    add     [r12 + F_GIVEN], ecx
+    mov     ebx, ecx
+    mov     r9d, edx
+    add     r9d, [r12 + F_DELAY]
+    sub     r9d, edi                                    // samples since the decision
+    mov     eax, r8d
+    shr     eax, 1
+    add     rdx, rax
+    lea     rsi, [r12 + 2 * rdx + F_INPUT]
+    lea     rdi, [rsp + OUTPUT]
+    vmovdqa ymm11, [rip + ones]
+    vmovups xmm0, [r12 + F_NEW]
+
+    // Glide from the taps before to these in the first quarter of 32 ms. Up to 15 samples too many are written, over
+    // which the next ones go.
+    shr     r8d, 2
+    mov     edx, r8d
+    sub     edx, r9d
+    jle     2f
+    cmp     edx, ecx
+    cmovg   edx, ecx
+    sub     ecx, edx
+    lea     r10, [rsi + 2 * rdx]
+    lea     r11, [rdi + 2 * rdx]
+    vsubps  xmm2, xmm0, [r12 + F_OLD]
+    vxorps  xmm3, xmm3, xmm3
+    vcvtsi2ss xmm3, xmm3, r8d
+    vbroadcastss xmm3, xmm3
+    vdivps  xmm2, xmm2, xmm3                            // the change per sample
+    vmovaps [rsp + CHANGE], xmm2
+.irp k, 0, 1, 2, 3
+    vbroadcastss ymm4, [rsp + CHANGE + 4 * \k]
+    vmovaps [rsp + CHANGES + 32 * \k], ymm4
+.endr
+    vxorps  xmm4, xmm4, xmm4
+    vcvtsi2ss xmm4, xmm4, r9d
+    vbroadcastss ymm4, xmm4
+    vaddps  ymm12, ymm4, [rip + early]
+    vaddps  ymm13, ymm4, [rip + late]
+.p2align 4
+1:
+.irp k, 0, 1, 2, 3
+    vbroadcastss ymm8, [r12 + F_OLD + 4 * \k]
+    vmulps  ymm9, ymm12, [rsp + CHANGES + 32 * \k]
+    vmulps  ymm10, ymm13, [rsp + CHANGES + 32 * \k]
+    vaddps  ymm9, ymm8, ymm9
+    vaddps  ymm10, ymm8, ymm10
+    vmovaps [rsp + GLIDING + 64 * \k], ymm9
+    vmovaps [rsp + GLIDING + 64 * \k + 32], ymm10
+.endr
+    vaddps  ymm12, ymm12, [rip + sixteen]
+    vaddps  ymm13, ymm13, [rip + sixteen]
+    CONVOLVE [rsp + GLIDING], [rsp + GLIDING + 64], [rsp + GLIDING + 128], [rsp + GLIDING + 192], [rsp + GLIDING + 32], [rsp + GLIDING + 96], [rsp + GLIDING + 160], [rsp + GLIDING + 224]
+    sub     edx, 16
+    ja      1b
+    mov     rsi, r10
+    mov     rdi, r11
+    test    ecx, ecx
+    jz      7f
+
+2:  vmovups xmm0, [r12 + F_NEW]
+    vxorps  xmm1, xmm1, xmm1
+    vcmpeqps xmm1, xmm0, xmm1
+    vmovmskps eax, xmm1
+    cmp     eax, 15
+    je      5f
+    vbroadcastss ymm12, xmm0
+    vbroadcastss ymm13, [r12 + F_NEW + 4]
+    vbroadcastss ymm14, [r12 + F_NEW + 8]
+    vbroadcastss ymm15, [r12 + F_NEW + 12]
+.p2align 4
+3:  CONVOLVE ymm12, ymm13, ymm14, ymm15, ymm12, ymm13, ymm14, ymm15
+    sub     ecx, 16
+    ja      3b
+    jmp     7f
+
+    // A closed gate is silence.
+5:  vpxor   xmm0, xmm0, xmm0
+6:  vmovdqu [rdi], ymm0
+    add     rdi, 32
+    sub     ecx, 16
+    ja      6b
+
+7:  cmp     rbx, r13
+    cmova   rbx, r13
+    xor     eax, eax
+    test    rbx, rbx
+    jz      9f
+    lea     rsi, [rsp + OUTPUT]
+    mov     rdi, r15
+    mov     rdx, rbx
+    CALL_LISTENER r14
+    mov     rax, rbx
+9:  vzeroupper
+    LEAVE
+
+// r12 is the filter. A block of input is complete: decide, and give what the decision is meant for.
 // In: r13 the most samples to give, r14 the listener, r15 its context. Out: rax samples given.
 .equ PREDICTION, 0                  // 16 floats
-.equ POWER, 64                      // 128 floats, later the taps of 16 samples
-.equ OUTPUT, 576                    // one block of samples
-.equ ADVANCE_SIZE, 576 + 2 * MAX_HOP + 64
+.equ POWER, 64                      // 128 floats
 .p2align 4
-advance:
-    ENTER   advance, ADVANCE_SIZE
+decide:
+    ENTER   decide, POWER + 512
     mov     ebx, [r12 + F_HOP]
     mov     rax, rbx
     shr     rax, 1
@@ -142,101 +263,19 @@ advance:
     vmulps  xmm1, xmm1, [rax + 16 * \band]
     vaddps  xmm0, xmm0, xmm1
 .endr
-    vmovups [rsp + PREDICTION], xmm0
-
-    // Glide from the last block's taps to these over the first quarter. The call's first block has none before it.
-    lea     rsi, [r12 + F_INPUT]
-    lea     rdi, [rsp + OUTPUT]
-    vmovdqa ymm11, [rip + ones]
-    mov     rcx, rbx                                    // samples to go
+    vmovups xmm1, [r12 + F_NEW]
     cmp     dword ptr [r12 + F_FIRST], 0
-    jne     2f
-    mov     edx, ebx
-    shr     edx, 2                                      // a multiple of 16 at every rate
-    sub     rcx, rdx
-    vmovups xmm1, [r12 + F_LAST]
-    vsubps  xmm2, xmm0, xmm1
-    vxorps  xmm3, xmm3, xmm3
-    vcvtsi2ss xmm3, xmm3, edx
-    vbroadcastss xmm3, xmm3
-    vdivps  xmm2, xmm2, xmm3                            // the change per sample
-    vmovups [rsp + PREDICTION + 16], xmm2
-    vmovaps ymm12, [rip + early]
-    vmovaps ymm13, [rip + late]
-.irp k, 0, 1, 2, 3
-    vbroadcastss ymm\k, [rsp + PREDICTION + 16 + 4 * \k]
-.endr
-    vmovaps [rsp + POWER + 256], ymm0
-    vmovaps [rsp + POWER + 288], ymm1
-    vmovaps [rsp + POWER + 320], ymm2
-    vmovaps [rsp + POWER + 352], ymm3
-.p2align 4
-1:
-.irp k, 0, 1, 2, 3
-    vbroadcastss ymm8, [r12 + F_LAST + 4 * \k]
-    vmulps  ymm9, ymm12, [rsp + POWER + 256 + 32 * \k]
-    vmulps  ymm10, ymm13, [rsp + POWER + 256 + 32 * \k]
-    vaddps  ymm9, ymm8, ymm9
-    vaddps  ymm10, ymm8, ymm10
-    vmovaps [rsp + POWER + 64 * \k], ymm9
-    vmovaps [rsp + POWER + 64 * \k + 32], ymm10
-.endr
-    vaddps  ymm12, ymm12, [rip + sixteen]
-    vaddps  ymm13, ymm13, [rip + sixteen]
-    CONVOLVE [rsp + POWER], [rsp + POWER + 64], [rsp + POWER + 128], [rsp + POWER + 192], [rsp + POWER + 32], [rsp + POWER + 96], [rsp + POWER + 160], [rsp + POWER + 224]
-    sub     edx, 16
-    jnz     1b
+    je      1f
+    vmovaps xmm1, xmm0                                  // The first taps have nothing to come from.
+1:  vmovups [r12 + F_OLD], xmm1
+    vmovups [r12 + F_NEW], xmm0
+    mov     dword ptr [r12 + F_FIRST], 0
+    mov     edi, ebx
+    call    give
+    mov     r13, rax
 
-2:  vmovups xmm0, [rsp + PREDICTION]
-    vmovups [r12 + F_LAST], xmm0
-    vxorps  xmm1, xmm1, xmm1
-    vcmpeqps xmm1, xmm0, xmm1
-    vmovmskps eax, xmm1
-    cmp     eax, 15
-    je      5f
-    vbroadcastss ymm12, xmm0
-    vbroadcastss ymm13, [rsp + PREDICTION + 4]
-    vbroadcastss ymm14, [rsp + PREDICTION + 8]
-    vbroadcastss ymm15, [rsp + PREDICTION + 12]
-    mov     eax, ecx
-    shr     eax, 4
-.p2align 4
-3:  CONVOLVE ymm12, ymm13, ymm14, ymm15, ymm12, ymm13, ymm14, ymm15
-    dec     eax
-    jnz     3b
-    and     ecx, 15
-    jz      7f
-    // Only 44.1 kHz leaves a partial vector.
-4:  movsx   eax, word ptr [rsi + 6]
-    vcvtsi2ss xmm0, xmm11, eax
-    vmulss  xmm0, xmm0, xmm12
-.irp pair, 1, 2, 3
-    movsx   eax, word ptr [rsi + 6 - 2 * \pair]
-    movsx   edx, word ptr [rsi + 6 + 2 * \pair]
-    add     eax, edx
-    vcvtsi2ss xmm1, xmm11, eax
-    vmulss  xmm1, xmm1, [rsp + PREDICTION + 4 * \pair]
-    vaddss  xmm0, xmm0, xmm1
-.endr
-    vcvtps2dq xmm0, xmm0
-    vpackssdw xmm0, xmm0, xmm0
-    vmovd   eax, xmm0
-    mov     [rdi], ax
-    add     rsi, 2
-    add     rdi, 2
-    dec     ecx
-    jnz     4b
-    jmp     7f
-
-    // A closed gate is silence.
-5:  vpxor   xmm0, xmm0, xmm0
-6:  vmovdqu [rdi], ymm0                                 // up to 13 samples too many, which OUTPUT has room for
-    add     rdi, 32
-    sub     ecx, 16
-    ja      6b
-
-    // Only the last half block and the filter's reach carry over.
-7:  mov     eax, ebx
+    // The last half block and the filter's reach are enough for every delay up to 48 ms.
+    mov     eax, ebx
     shr     eax, 1
     add     eax, SIDE
     lea     rdi, [r12 + F_INPUT]
@@ -247,23 +286,10 @@ advance:
     add     rdi, 32
     sub     eax, 16
     ja      8b
-
-    // The first block's first half lies before the call.
-    mov     eax, ebx
-    shr     eax, 1
-    xor     ecx, ecx
-    cmp     dword ptr [r12 + F_FIRST], 0
-    cmove   eax, ecx
-    mov     [r12 + F_FIRST], ecx
-    mov     [r12 + F_FILLED], ecx
-    sub     ebx, eax
-    lea     rsi, [rsp + 2 * rax + OUTPUT]
-    cmp     rbx, r13
-    cmova   rbx, r13
-    mov     rdi, r15
-    mov     rdx, rbx
-    CALL_LISTENER r14
-    mov     rax, rbx
+    sub     [r12 + F_GIVEN], ebx
+    mov     dword ptr [r12 + F_FILLED], 0
+    mov     rax, r13
+    vzeroupper
     LEAVE
 
 // ------------------------------------------------------------------------------------------------------- the API
@@ -298,10 +324,12 @@ EXPORT micro_process
     add     rdx, rdx
     add     rbx, rdx
     CALL_C  memcpy
+    xor     edi, edi
+    call    give
     mov     eax, [r12 + F_FILLED]
     cmp     eax, [r12 + F_HOP]
     jne     1b
-    call    advance
+    call    decide
     jmp     1b
 2:  LEAVE
 
@@ -321,12 +349,17 @@ EXPORT micro_finish
     mov     edx, eax
     sub     edx, ecx
     add     edx, edx
+    mov     r8d, eax
     shr     eax, 1
     add     eax, ecx
     lea     rdi, [r12 + 2 * rax + F_INPUT + 2 * SIDE]
+    mov     [r12 + F_FILLED], r8d
     xor     esi, esi
     CALL_C  memset
-    call    advance
+    xor     edi, edi
+    call    give
+    sub     r13, rax
+    call    decide
     sub     r13, rax
     jmp     1b
 2:  mov     rdi, r12
@@ -335,22 +368,34 @@ EXPORT micro_finish
 
 // size_t micro_pending(const Micro *filter): samples taken in but not yet given back.
 EXPORT micro_pending
-    mov     eax, [rdi + F_HOP]
-    shr     eax, 1
-    xor     ecx, ecx
-    cmp     dword ptr [rdi + F_FIRST], 0
-    cmovne  eax, ecx
-    add     eax, [rdi + F_FILLED]
+    mov     eax, [rdi + F_FILLED]
+    sub     eax, [rdi + F_GIVEN]
     ret
 
 // size_t micro_delay_samples(const Micro *filter)
-// Delay to allow for when the host needs one output sample per input sample: 48 ms.
+// Delay to allow for when the host needs one output sample per input sample.
 EXPORT micro_delay_samples
-    mov     ecx, [rdi + F_HOP]
-    mov     eax, ecx
-    shr     eax, 1
-    add     eax, ecx
+    mov     eax, [rdi + F_DELAY]
     ret
+
+// int micro_set_delay(Micro *filter, int ms)
+// From 1 to 48 ms, which is what a new filter has. Less delay costs a few beginnings of words. Also forgets the call.
+EXPORT micro_set_delay
+    ENTER   core_micro_set_delay, 0
+    mov     ecx, esi
+    dec     ecx
+    mov     eax, 5
+    cmp     ecx, LONGEST_DELAY
+    jae     9f
+    mov     eax, [rdi + F_RATE]
+    imul    eax, esi
+    xor     edx, edx
+    mov     ecx, 1000
+    div     ecx
+    mov     [rdi + F_DELAY], eax
+    call    core_micro_reset
+    xor     eax, eax
+9:  LEAVE
 
 // void micro_reset(Micro *filter): forgets the call. Use it before another person takes the microphone.
 EXPORT micro_reset
@@ -446,8 +491,9 @@ EXPORT micro_new
     mov     ecx, 1000
     div     ecx
     mov     [rdi + F_HOP], eax
-    call    core_micro_reset
-    xor     eax, eax
+    mov     [rdi + F_RATE], r14d
+    mov     esi, LONGEST_DELAY
+    call    core_micro_set_delay
 9:  LEAVE
 
 // void micro_free(Micro *filter)

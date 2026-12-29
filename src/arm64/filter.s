@@ -75,7 +75,7 @@ error_other:    .asciz "unknown error"
     str     q17, [x2], #16
 .endm
 
-// Tap \k at the times in v4 and v5: the last block's tap in v1 plus time times the change per sample in v3.
+// Tap \k at the times in v4 and v5: the old tap in v1 plus time times the change per sample in v3.
 .macro GLIDE k, early, late
     dup     v7.4s, v1.s[\k]
     fmul    \early\().4s, v4.4s, v3.s[\k]
@@ -84,23 +84,131 @@ error_other:    .asciz "unknown error"
     fadd    \late\().4s, v7.4s, \late\().4s
 .endm
 
-// x19 is the filter. One block of input is complete: filter one block of sound and give it to the listener.
+// Every 32 ms a block of input is complete and gives a decision. A sample leaves at the latest `delay` samples after it
+// came in, under the newest decision there is at that moment. With 48 ms that decision has always heard 16 ms or more
+// beyond the sample.
+
+// x19 is the filter. Gives the listener every sample the newest decision is meant for, as soon as the 3 samples behind it
+// are here. In: w0 when that decision was made, counted from the start of the block, x21 the most samples to give, x22
+// the listener, x23 its context. Out: x0 samples given.
+.equ GIVE_SIZE, 2 * MAX_HOP + 32    // one block of samples
+.p2align 4
+give:
+    ldp     w9, w10, [x19, #F_HOP]                      // and the delay
+    ldr     w11, [x19, #F_FILLED]
+    ldrsw   x12, [x19, #F_GIVEN]
+    add     w13, w9, w0
+    sub     w13, w13, w10                               // from here on the next decision comes in time
+    sub     w11, w11, #SIDE
+    cmp     w13, w11
+    csel    w13, w13, w11, lt
+    subs    w13, w13, w12
+    b.gt    1f
+    mov     x0, #0
+    ret
+1:  stp     x29, x30, [sp, #-96]!
+    mov     x29, sp
+    str     x24, [sp, #16]
+    stp     d8, d9, [sp, #32]
+    stp     d10, d11, [sp, #48]
+    stp     d12, d13, [sp, #64]
+    stp     d14, d15, [sp, #80]
+    sub     sp, sp, #GIVE_SIZE
+    mov     w24, w13
+    mov     w3, w13                                     // samples to go
+    add     w11, w12, w13
+    str     w11, [x19, #F_GIVEN]
+    lsr     w11, w9, #1
+    add     x1, x19, #F_INPUT
+    add     x1, x1, x11, lsl #1
+    add     x1, x1, x12, lsl #1
+    mov     x2, sp
+    add     w11, w12, w10
+    sub     w11, w11, w0                                // samples since the decision
+    ldr     q0, [x19, #F_NEW]
+
+    // Glide from the taps before to these in the first quarter of 32 ms. Up to 7 samples too many are written, over
+    // which the next ones go.
+    lsr     w14, w9, #2
+    subs    w4, w14, w11
+    b.le    2f
+    cmp     w4, w3
+    csel    w4, w4, w3, lo
+    sub     w3, w3, w4
+    add     x5, x1, x4, lsl #1
+    add     x6, x2, x4, lsl #1
+    ldr     q1, [x19, #F_OLD]
+    scvtf   s2, w14
+    dup     v2.4s, v2.s[0]
+    fsub    v3.4s, v0.4s, v1.4s
+    fdiv    v3.4s, v3.4s, v2.4s                         // the change per sample
+    ADDRESS x9, ramp
+    ldp     q4, q5, [x9]                                // the time
+    scvtf   s2, w11
+    dup     v2.4s, v2.s[0]
+    fadd    v4.4s, v4.4s, v2.4s
+    fadd    v5.4s, v5.4s, v2.4s
+    fmov    v2.4s, #8.0
+.p2align 4
+1:
+    GLIDE   0, v8, v12
+    GLIDE   1, v9, v13
+    GLIDE   2, v10, v14
+    GLIDE   3, v11, v15
+    fadd    v4.4s, v4.4s, v2.4s
+    fadd    v5.4s, v5.4s, v2.4s
+    CONVOLVE v8.4s, v9.4s, v10.4s, v11.4s, v12.4s, v13.4s, v14.4s, v15.4s
+    subs    x4, x4, #8
+    b.hi    1b
+    mov     x1, x5
+    mov     x2, x6
+    cbz     w3, 7f
+
+2:  fcmeq   v1.4s, v0.4s, #0.0
+    uminv   s1, v1.4s
+    fmov    w9, s1
+    cbnz    w9, 5f
+.p2align 4
+3:  CONVOLVE v0.s[0], v0.s[1], v0.s[2], v0.s[3], v0.s[0], v0.s[1], v0.s[2], v0.s[3]
+    subs    x3, x3, #8
+    b.hi    3b
+    b       7f
+
+    // A closed gate is silence.
+5:  movi    v1.2d, #0
+6:  str     q1, [x2], #16
+    subs    x3, x3, #8
+    b.hi    6b
+
+7:  cmp     x24, x21
+    csel    x24, x24, x21, lo
+    cbz     x24, 8f
+    mov     x0, x23
+    mov     x1, sp
+    mov     x2, x24
+    blr     x22
+8:  mov     x0, x24
+    add     sp, sp, #GIVE_SIZE
+    ldr     x24, [sp, #16]
+    ldp     d8, d9, [sp, #32]
+    ldp     d10, d11, [sp, #48]
+    ldp     d12, d13, [sp, #64]
+    ldp     d14, d15, [sp, #80]
+    ldp     x29, x30, [sp], #96
+    ret
+
+// x19 is the filter. A block of input is complete: decide, and give what the decision is meant for.
 // In: x21 the most samples to give, x22 the listener, x23 its context. Out: x0 samples given.
 .equ PREDICTION, 0                  // 16 floats
 .equ POWER, 64                      // 128 floats
-.equ OUTPUT, 576                    // one block of samples
-.equ ADVANCE_SIZE, 576 + 2 * MAX_HOP + 32
+.equ DECIDE_SIZE, 576
 .p2align 4
-advance:
-    stp     x29, x30, [sp, #-112]!
+decide:
+    stp     x29, x30, [sp, #-48]!
     mov     x29, sp
     stp     x24, x25, [sp, #16]
     str     x26, [sp, #32]
-    stp     d8, d9, [sp, #48]
-    stp     d10, d11, [sp, #64]
-    stp     d12, d13, [sp, #80]
-    stp     d14, d15, [sp, #96]
-    sub     sp, sp, #ADVANCE_SIZE
+    sub     sp, sp, #DECIDE_SIZE
     ldr     w24, [x19, #F_HOP]
     add     x25, x19, #F_INPUT
 
@@ -168,83 +276,19 @@ advance:
     fadd    v0.4s, v0.4s, v19.4s
 .endr
 
-    // Glide from the last block's taps to these over the first quarter. The call's first block has none before it.
-    mov     x1, x25
-    add     x2, sp, #OUTPUT
-    mov     x3, x24                                     // samples to go
+    ldr     q1, [x19, #F_NEW]
     ldr     w9, [x19, #F_FIRST]
-    cbnz    w9, 2f
-    lsr     x4, x24, #2                                 // a multiple of 8 at every rate
-    sub     x3, x3, x4
-    ldr     q1, [x19, #F_LAST]
-    scvtf   s2, w4
-    dup     v2.4s, v2.s[0]
-    fsub    v3.4s, v0.4s, v1.4s
-    fdiv    v3.4s, v3.4s, v2.4s                         // the change per sample
-    ADDRESS x9, ramp
-    ldp     q4, q5, [x9]                                // the time
-    fmov    v2.4s, #8.0
-.p2align 4
-1:
-    GLIDE   0, v8, v12
-    GLIDE   1, v9, v13
-    GLIDE   2, v10, v14
-    GLIDE   3, v11, v15
-    fadd    v4.4s, v4.4s, v2.4s
-    fadd    v5.4s, v5.4s, v2.4s
-    CONVOLVE v8.4s, v9.4s, v10.4s, v11.4s, v12.4s, v13.4s, v14.4s, v15.4s
-    subs    x4, x4, #8
-    b.ne    1b
+    cbz     w9, 1f
+    mov     v1.16b, v0.16b                              // The first taps have nothing to come from.
+1:  str     q1, [x19, #F_OLD]
+    str     q0, [x19, #F_NEW]
+    str     wzr, [x19, #F_FIRST]
+    mov     w0, w24
+    bl      give
+    mov     x26, x0
 
-2:  str     q0, [x19, #F_LAST]
-    fcmeq   v1.4s, v0.4s, #0.0
-    uminv   s1, v1.4s
-    fmov    w9, s1
-    cbnz    w9, 5f
-    lsr     x4, x3, #3
-.p2align 4
-3:  CONVOLVE v0.s[0], v0.s[1], v0.s[2], v0.s[3], v0.s[0], v0.s[1], v0.s[2], v0.s[3]
-    subs    x4, x4, #1
-    b.ne    3b
-    ands    x3, x3, #7
-    b.eq    7f
-    // Only 44.1 kHz leaves a partial vector.
-4:  ldrsh   w9, [x1, #6]
-    ldrsh   w10, [x1, #4]
-    ldrsh   w11, [x1, #8]
-    add     w10, w10, w11
-    ldrsh   w11, [x1, #2]
-    ldrsh   w12, [x1, #10]
-    add     w11, w11, w12
-    ldrsh   w12, [x1, #12]
-    ldrsh   w13, [x1], #2
-    add     w12, w12, w13
-    scvtf   s1, w9
-    scvtf   s2, w10
-    scvtf   s3, w11
-    scvtf   s4, w12
-    fmul    s1, s1, v0.s[0]
-    fmul    s2, s2, v0.s[1]
-    fmul    s3, s3, v0.s[2]
-    fmul    s4, s4, v0.s[3]
-    fadd    s1, s1, s2
-    fadd    s1, s1, s3
-    fadd    s1, s1, s4
-    fcvtns  s1, s1
-    sqxtn   h1, s1
-    str     h1, [x2], #2
-    subs    x3, x3, #1
-    b.ne    4b
-    b       7f
-
-    // A closed gate is silence.
-5:  movi    v1.2d, #0
-6:  str     q1, [x2], #16                               // up to 5 samples too many, which OUTPUT has room for
-    subs    x3, x3, #8
-    b.hi    6b
-
-    // Only the last half block and the filter's reach carry over.
-7:  lsr     x9, x24, #1
+    // The last half block and the filter's reach are enough for every delay up to 48 ms.
+    lsr     x9, x24, #1
     add     x9, x9, #SIDE
     mov     x10, x25
     add     x11, x25, x24, lsl #1
@@ -252,31 +296,15 @@ advance:
     stp     q0, q1, [x10], #32
     subs    x9, x9, #16
     b.hi    8b
-
-    // The first block's first half lies before the call.
-    ldr     w9, [x19, #F_FIRST]
-    lsr     x10, x24, #1
-    cmp     w9, #0
-    csel    x10, x10, xzr, ne
-    str     wzr, [x19, #F_FIRST]
+    ldr     w9, [x19, #F_GIVEN]
+    sub     w9, w9, w24
+    str     w9, [x19, #F_GIVEN]
     str     wzr, [x19, #F_FILLED]
-    sub     x26, x24, x10
-    cmp     x26, x21
-    csel    x26, x26, x21, lo
-    add     x9, sp, #OUTPUT
-    add     x1, x9, x10, lsl #1
-    mov     x0, x23
-    mov     x2, x26
-    blr     x22
     mov     x0, x26
-    add     sp, sp, #ADVANCE_SIZE
+    add     sp, sp, #DECIDE_SIZE
     ldp     x24, x25, [sp, #16]
     ldr     x26, [sp, #32]
-    ldp     d8, d9, [sp, #48]
-    ldp     d10, d11, [sp, #64]
-    ldp     d12, d13, [sp, #80]
-    ldp     d14, d15, [sp, #96]
-    ldp     x29, x30, [sp], #112
+    ldp     x29, x30, [sp], #48
     ret
 
 // ------------------------------------------------------------------------------------------------------- the API
@@ -297,7 +325,8 @@ EXPORT micro_process
     mov     x23, x4
     mov     x21, #-1
 1:  cbz     x24, 2f
-    ldp     w9, w10, [x19, #F_HOP]                      // and how much of it is filled
+    ldr     w9, [x19, #F_HOP]
+    ldr     w10, [x19, #F_FILLED]
     sub     w11, w9, w10
     cmp     x24, x11
     csel    x11, x24, x11, lo                           // samples to take now
@@ -312,10 +341,13 @@ EXPORT micro_process
     add     w10, w10, w11
     str     w10, [x19, #F_FILLED]
     CALL_C  memcpy
-    ldp     w9, w10, [x19, #F_HOP]
+    mov     w0, #0
+    bl      give
+    ldr     w9, [x19, #F_HOP]
+    ldr     w10, [x19, #F_FILLED]
     cmp     w9, w10
     b.ne    1b
-    bl      advance
+    bl      decide
     b       1b
 2:  ldp     x19, x20, [sp, #16]
     ldp     x21, x22, [sp, #32]
@@ -337,7 +369,9 @@ EXPORT micro_finish
     bl      micro_pending
     mov     x21, x0
 1:  cbz     x21, 2f
-    ldp     w9, w10, [x19, #F_HOP]
+    ldr     w9, [x19, #F_HOP]
+    ldr     w10, [x19, #F_FILLED]
+    str     w9, [x19, #F_FILLED]
     lsr     w12, w9, #1
     add     w12, w12, w10
     add     x0, x19, #(F_INPUT + 2 * SIDE)
@@ -345,7 +379,10 @@ EXPORT micro_finish
     sub     w1, w9, w10
     lsl     x1, x1, #1
     CALL_C  bzero
-    bl      advance
+    mov     w0, #0
+    bl      give
+    sub     x21, x21, x0
+    bl      decide
     sub     x21, x21, x0
     b       1b
 2:  mov     x0, x19
@@ -357,19 +394,34 @@ EXPORT micro_finish
 
 // size_t micro_pending(const Micro *filter): samples taken in but not yet given back.
 EXPORT micro_pending
-    ldp     w9, w10, [x0, #F_HOP]
-    ldr     w11, [x0, #F_FIRST]
-    lsr     w9, w9, #1
-    cmp     w11, #0
-    csel    w9, w9, wzr, eq
-    add     w0, w9, w10
+    ldp     w9, w10, [x0, #F_FILLED]                    // and how many are given
+    sub     w0, w9, w10
     ret
 
 // size_t micro_delay_samples(const Micro *filter)
-// Delay to allow for when the host needs one output sample per input sample: 48 ms.
+// Delay to allow for when the host needs one output sample per input sample.
 EXPORT micro_delay_samples
-    ldr     w0, [x0, #F_HOP]
-    add     w0, w0, w0, lsr #1
+    ldr     w0, [x0, #F_DELAY]
+    ret
+
+// int micro_set_delay(Micro *filter, int ms)
+// From 1 to 48 ms, which is what a new filter has. Less delay costs a few beginnings of words. Also forgets the call.
+EXPORT micro_set_delay
+    sub     w9, w1, #1
+    cmp     w9, #LONGEST_DELAY
+    b.hs    1f
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    ldr     w9, [x0, #F_RATE]
+    mul     w9, w9, w1
+    mov     w10, #1000
+    udiv    w9, w9, w10
+    str     w9, [x0, #F_DELAY]
+    bl      micro_reset
+    mov     w0, #0
+    ldp     x29, x30, [sp], #16
+    ret
+1:  mov     w0, #5
     ret
 
 // void micro_reset(Micro *filter): forgets the call. Use it before another person takes the microphone.
@@ -470,8 +522,9 @@ EXPORT micro_new
     mov     w10, #1000
     udiv    w9, w9, w10
     str     w9, [x0, #F_HOP]
-    bl      micro_reset
-    mov     w0, #0
+    str     w21, [x0, #F_RATE]
+    mov     w1, #LONGEST_DELAY
+    bl      micro_set_delay
     b       9f
 7:  mov     w0, #3
     b       9f

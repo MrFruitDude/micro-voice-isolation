@@ -18,6 +18,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RATES = [8000, 16000, 24000, 32000, 44100, 48000]
 WIDTHS = [32, 64, 128]
+DELAYS = [48, 33, 32, 16, 1]
 BUILD = (ROOT / os.environ.get("MICRO_BUILD", "build")).resolve()
 LIB = C.CDLL(str(BUILD / "micro-test.so"))
 PROGRAM = str(BUILD / ("micro.exe" if os.name == "nt" else "micro"))
@@ -45,6 +46,7 @@ process = declare("micro_process", None, P, P, N, EMIT, P)
 finish = declare("micro_finish", None, P, EMIT, P)
 pending = declare("micro_pending", N, P)
 delay = declare("micro_delay_samples", N, P)
+set_delay = declare("micro_set_delay", C.c_int, P, C.c_int)
 error = declare("micro_error", C.c_char_p, C.c_int)
 power = declare("micro_power", None, P, N, P)
 tanh = declare("micro_tanh", None, P, N)
@@ -68,9 +70,10 @@ def pcm(name):
 
 
 class Filter:
-    def __init__(self, width, rate):
+    def __init__(self, width, rate, ms=None):
         self.it, self.out = P(), bytearray()
         assert new(C.byref(self.it), NETWORKS[width], rate, None) == 0
+        assert ms is None or set_delay(self.it, ms) == 0
         self.emit = EMIT(lambda _, x, n: self.out.extend(C.string_at(x, 2 * n)))
 
     def __del__(self):
@@ -107,34 +110,54 @@ class Test(unittest.TestCase):
     def test_output_matches_the_scored_filters(self):
         """The published scores belong to exact outputs."""
         call = pcm("call")
-        for width in WIDTHS:
-            f = Filter(width, 16000)
+        for width, ms, name in [(32, 48, "micro-32"), (64, 48, "micro-64"), (128, 48, "micro-128"), (128, 16, "micro-128-16ms")]:
+            f = Filter(width, 16000, ms)
             out = array.array("h", f.run(call, 1600))
-            want = pcm(f"micro-{width}")
+            want = pcm(name)
             worst = max(abs(a - b) for a, b in zip(out, want))
             moved = sum(a != b for a, b in zip(out, want))
-            print(f"micro-{width}: largest difference {worst}, {moved} of {len(want)} samples differ")
+            print(f"{name}: largest difference {worst}, {moved} of {len(want)} samples differ")
             # Processors round differently. The scores were made on another one, with up to one step between them.
             self.assertTrue(worst <= 1 and moved * 1000 <= len(want))
 
     def test_packet_size_never_changes_the_sound(self):
-        for width in WIDTHS:
+        for width, ms in [(32, 48), (64, 48)] + [(128, ms) for ms in DELAYS]:
             for rate in RATES:
-                f, samples = Filter(width, rate), signal(rate + 1)
+                f, samples = Filter(width, rate, ms), signal(rate + 1)
                 whole = f.run(samples, len(samples))
                 for packet in (rate // 50, rate // 10, 333):
-                    self.assertTrue(f.run(samples, packet) == whole, (width, rate, packet))
+                    self.assertTrue(f.run(samples, packet) == whole, (width, rate, ms, packet))
 
-    def test_delay_is_48_ms(self):
+    def test_delay_is_as_asked(self):
         for rate in (8000, 16000, 24000, 32000, 48000):
             self.assertEqual(delay(Filter(64, rate).it) * 1000, 48 * rate)
+            for ms in DELAYS:
+                self.assertEqual(delay(Filter(64, rate, ms).it) * 1000, ms * rate)
+        f = Filter(32, 44100)
+        for ms in (0, 49, -1, 2**31 - 1):
+            self.assertEqual(error(set_delay(f.it, ms)), b"unusable settings")
+        self.assertEqual(delay(f.it), 2116)
+
+    def test_nothing_waits_longer_than_the_delay(self):
+        """`run` checks this after every packet, so here after every sample."""
+        for ms in DELAYS:
+            Filter(32, 16000, ms).run(signal(4000), 1)
+
+    def test_setting_the_delay_forgets_the_call(self):
+        f, samples = Filter(32, 16000), signal(5000)
+        want = Filter(32, 16000, 16).run(samples, 160)
+        f.process(samples)
+        self.assertEqual(set_delay(f.it, 16), 0)
+        self.assertEqual(pending(f.it), 0)
+        self.assertEqual(f.run(samples, 160), want)
 
     def test_silence_and_short_inputs(self):
         for width in WIDTHS:
-            f = Filter(width, 16000)
-            self.assertEqual(f.run(array.array("h", bytes(32000)), 320), bytes(32000))
-            for n in (0, 1, 255, 256, 257, 511, 512, 513):
-                f.run(signal(n), 100)
+            for ms in DELAYS:
+                f = Filter(width, 16000, ms)
+                self.assertEqual(f.run(array.array("h", bytes(32000)), 320), bytes(32000))
+                for n in (0, 1, 255, 256, 257, 511, 512, 513):
+                    f.run(signal(n), 100)
 
     def test_unusable_rates_and_settings_are_errors(self):
         out, nan, inf = P(), math.nan, math.inf
@@ -253,6 +276,7 @@ class Test(unittest.TestCase):
                 self.assertEqual(changed(address(load), C.byref(out), data, N(len(data)), None, None), 0)
                 self.assertEqual(changed(address(settings_for), C.byref(s), width, None, None, None), 0)
                 self.assertEqual(changed(address(new), C.byref(it), out, rate, C.byref(s), None), 0)
+                self.assertEqual(changed(address(set_delay), it, 16, None, None, None), 0)
                 x, f = signal(rate), Filter(width, rate)
                 samples = P(x.buffer_info()[0])
                 self.assertEqual(changed(address(process), it, samples, N(len(x)), f.emit, None), 0)
@@ -264,9 +288,10 @@ class Test(unittest.TestCase):
     def test_program_matches_library(self):
         """However the bytes arrive. Odd sizes split samples between reads. A lone byte at the end is not a sample."""
         call = (ROOT / "tests/data/call.pcm").read_bytes()[:200_000]
-        for rate, sizes in ((16000, [1, 2, 3, 639, 1025, 8191, 8193]), (48000, [3071, 8192, 8191, 1])):
-            want = Filter(32, rate).run(array.array("h", call), 1600)
-            command = [PROGRAM, ROOT / "weights/micro-32.nfw", f"rate={rate}"]
+        small, large = [1, 2, 3, 639, 1025, 8191, 8193], [3071, 8192, 8191, 1]
+        for rate, ms, sizes in ((16000, 48, small), (48000, 48, large), (16000, 16, small), (48000, 31, large)):
+            want = Filter(32, rate, ms).run(array.array("h", call), 1600)
+            command = [PROGRAM, ROOT / "weights/micro-32.nfw", f"rate={rate}"] + [f"delay={ms}"] * (ms != 48)
             child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
             got = []
             reader = threading.Thread(target=lambda: got.append(child.stdout.read()))
@@ -300,6 +325,9 @@ class Test(unittest.TestCase):
             ([good, "rate=-1"], "unknown argument"),
             ([good, "mask=2"], "unusable settings"),
             ([good, "mask="], "unknown argument"),
+            ([good, "delay=0"], "unusable settings"),
+            ([good, "delay=49"], "unusable settings"),
+            ([good, "delay="], "unknown argument"),
             ([good, "volume=1"], "unknown argument"),
         ]:
             p = subprocess.run([PROGRAM, *arguments], input=b"", capture_output=True)

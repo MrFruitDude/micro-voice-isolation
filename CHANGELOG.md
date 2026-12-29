@@ -6,6 +6,20 @@ New weights always get a new version number. Scores belong to the weights and se
 
 - **About a quarter less processor time for `micro-128` on Intel**, for a long recording: 158 ms against 204 ms for 15 minutes of sound on an i5-8400. Its weights are no longer unpacked on every step, and they are fetched from memory a little earlier. `micro-32` and `micro-64` are as fast as before.
 - Processors of other makers keep the code of asm-v0.1.0. Every sample is the same on both.
+- **The delay can be shorter:** `delay=16` for the program, `micro_set_delay` for the library, from 1 to 48 ms. 48 stays the default, and there every sample is the same as before. The networks are the same too.
+
+What 16 ms costs `micro-128`, on made calls of read speech in measured rooms that had no part in choosing it. Word error in %, Parakeet TDT 0.6B v2, with 95% intervals of the difference:
+
+| | 48 ms | 16 ms | Difference |
+|---|---:|---:|---:|
+| One person alone (first test) | 3.21 | 3.33 | +0.12 [+0.04, +0.20] |
+| The same, far away and with noise | 4.12 | 4.31 | +0.19 [+0.03, +0.35] |
+| Another person talking (first test, 125 clips) | 28.74 | 28.82 | +0.09 [-0.89, +1.14] |
+| Another person talking (second test, 726 clips) | 27.06 | 27.00 | -0.06 [-0.49, +0.34] |
+| First words lost of 100, alone | 3.55 | 4.30 | +0.75 [+0.25, +1.30] |
+| First words lost of 100, another person talking | 8.92 | 9.88 | +0.96 [+0.31, +1.64] |
+
+The limits were set before each test. The first test missed one of six: with another person talking, the interval had to stay below +1.0, and 125 clips were too few to show that. The second, larger test was made for that question and passed. `micro-32` and `micro-64` were not tested with less delay.
 
 ## asm-v0.1.0 (2026-12-28)
 

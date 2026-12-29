@@ -1,4 +1,4 @@
-// micro WEIGHTS [rate=16000] [mask=0.95]: mono little-endian PCM16 on stdin and stdout.
+// micro WEIGHTS [rate=16000] [mask=0.95] [delay=48]: mono little-endian PCM16 on stdin and stdout.
 
 .include "x86_64/platform.inc"
 
@@ -10,13 +10,14 @@
 .equ BINARY, 0x8000                 // Windows changes line ends in anything else.
 
 READ_ONLY
-usage:          .asciz "usage: micro WEIGHTS [rate=16000] [mask=0.95] <in.pcm >out.pcm"
+usage:          .asciz "usage: micro WEIGHTS [rate=16000] [mask=0.95] [delay=48] <in.pcm >out.pcm"
 unknown:        .asciz "unknown argument"
 prefix:         .asciz "micro: "
 colon:          .asciz ": "
 newline:        .asciz "\n"
 rate_key:       .asciz "rate="
 mask_key:       .asciz "mask="
+delay_key:      .asciz "delay="
 standard_in:    .asciz "standard input"
 standard_out:   .asciz "standard output"
 
@@ -98,6 +99,7 @@ PATIENT write
 .equ LEFT, 40                       // arguments
 .equ NEXT, 48                       // the next one
 .equ RATE, 56
+.equ DELAY, 60
 .equ MAIN_SIZE, 64
 EXPORT main
     ENTER   core_main, MAIN_SIZE
@@ -169,6 +171,7 @@ EXPORT main
     call    core_micro_settings
 
     mov     dword ptr [rsp + RATE], 16000
+    mov     dword ptr [rsp + DELAY], 48
     add     qword ptr [rsp + NEXT], 16
     sub     qword ptr [rsp + LEFT], 2
 3:  cmp     qword ptr [rsp + LEFT], 0
@@ -181,13 +184,23 @@ EXPORT main
     ADDRESS rsi, rate_key
     mov     edx, 5
     CALL_C  strncmp
+    lea     r13, [r15 + 5]
+    lea     rbx, [rsp + RATE]
+    test    eax, eax
+    jz      5f
+    mov     rdi, r15
+    ADDRESS rsi, delay_key
+    mov     edx, 6
+    CALL_C  strncmp
+    lea     r13, [r15 + 6]
+    lea     rbx, [rsp + DELAY]
     test    eax, eax
     jnz     4f
-    movzx   eax, byte ptr [r15 + 5]                     // A number starts with a digit. The library allows more.
+5:  movzx   eax, byte ptr [r13]                         // A number starts with a digit. The library allows more.
     sub     eax, '0'
     cmp     eax, 9
     ja      fail_argument
-    lea     rdi, [r15 + 5]
+    mov     rdi, r13
     lea     rsi, [rsp + POINTER]
     mov     edx, 10
     CALL_C  strtoull
@@ -197,7 +210,7 @@ EXPORT main
     mov     rcx, rax
     shr     rcx, 32
     jnz     fail_argument
-    mov     [rsp + RATE], eax
+    mov     [rbx], eax
     jmp     3b
 4:  mov     rdi, r15
     ADDRESS rsi, mask_key
@@ -225,6 +238,11 @@ EXPORT main
     test    eax, eax
     jnz     fail_library
     mov     r12, [rsp + POINTER]
+    mov     rdi, r12
+    mov     esi, [rsp + DELAY]
+    call    core_micro_set_delay
+    test    eax, eax
+    jnz     fail_library
     xor     r13d, r13d
     ADDRESS rbx, samples
     ADDRESS rax, ready

@@ -1,4 +1,4 @@
-//! micro WEIGHTS [rate=16000] [mask=0.95]: mono little-endian PCM16 on stdin and stdout.
+//! micro WEIGHTS [rate=16000] [mask=0.95] [delay=48]: mono little-endian PCM16 on stdin and stdout.
 use micro_voice_isolation::{Micro, Network, Settings};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -9,13 +9,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let path = args
         .next()
-        .ok_or("usage: micro WEIGHTS [rate=16000] [mask=0.95] <in.pcm >out.pcm")?;
+        .ok_or("usage: micro WEIGHTS [rate=16000] [mask=0.95] [delay=48] <in.pcm >out.pcm")?;
     let network = Network::from_bytes(&std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?)?;
     let (mut rate, mut settings) = (16_000, Settings::for_width(network.width()));
     for arg in args {
         match arg.split_once('=') {
             Some(("rate", v)) => rate = v.parse()?,
             Some(("mask", v)) => settings.mask = v.parse()?,
+            Some(("delay", v)) => settings.delay_ms = v.parse()?,
             _ => return Err(format!("unknown argument {arg}").into()),
         }
     }

@@ -2,10 +2,16 @@ use micro_voice_isolation::{Micro, Network, Settings};
 
 const RATES: [u32; 6] = [8000, 16000, 24000, 32000, 44100, 48000];
 
-fn filter(width: usize, rate: u32) -> Micro {
+const DELAYS: [u32; 4] = [48, 32, 16, 1];
+
+fn delayed(width: usize, rate: u32, delay_ms: u32) -> Micro {
     let path = format!("{}/weights/micro-{width}.nfw", env!("CARGO_MANIFEST_DIR"));
     let network = Network::from_bytes(&std::fs::read(path).unwrap()).unwrap();
-    Micro::new(rate, network, Settings::for_width(width)).unwrap()
+    let settings = Settings {
+        delay_ms,
+        ..Settings::for_width(width)
+    };
+    Micro::new(rate, network, settings).unwrap()
 }
 
 fn signal(n: usize) -> Vec<i16> {
@@ -32,15 +38,15 @@ fn run(filter: &mut Micro, input: &[i16], packet: usize) -> Vec<i16> {
 
 #[test]
 fn packet_size_never_changes_the_sound() {
-    for width in [32, 64, 128] {
+    for (width, delay) in [(32, 48), (64, 48), (128, 48), (128, 32), (128, 16), (128, 1)] {
         for rate in RATES {
-            let mut f = filter(width, rate);
+            let mut f = delayed(width, rate, delay);
             let input = signal(rate as usize + 1);
             let whole = run(&mut f, &input, input.len());
             for packet in [rate as usize / 50, rate as usize / 10, 333] {
                 assert!(
                     run(&mut f, &input, packet) == whole,
-                    "{width} units, {rate} Hz, {packet}"
+                    "{width} units, {rate} Hz, {delay} ms, {packet}"
                 );
             }
         }
@@ -48,19 +54,24 @@ fn packet_size_never_changes_the_sound() {
 }
 
 #[test]
-fn delay_is_48_ms() {
+fn delay_is_as_asked() {
     for rate in [8000, 16000, 24000, 32000, 48000] {
-        assert_eq!(filter(64, rate).delay_samples() * 1000, 48 * rate as usize);
+        for delay in DELAYS {
+            let f = delayed(64, rate, delay);
+            assert_eq!(f.delay_samples() * 1000, (delay * rate) as usize);
+        }
     }
 }
 
 #[test]
 fn silence_and_short_inputs() {
     for width in [32, 64, 128] {
-        let mut f = filter(width, 16000);
-        assert!(run(&mut f, &[0; 16000], 320).iter().all(|&v| v == 0));
-        for n in [0, 1, 255, 256, 257, 511, 512, 513] {
-            run(&mut f, &signal(n), 100);
+        for delay in DELAYS {
+            let mut f = delayed(width, 16000, delay);
+            assert!(run(&mut f, &[0; 16000], 320).iter().all(|&v| v == 0));
+            for n in [0, 1, 255, 256, 257, 511, 512, 513] {
+                run(&mut f, &signal(n), 100);
+            }
         }
     }
 }
@@ -82,7 +93,19 @@ fn unusable_settings_are_errors() {
         Settings { mask: 1.5, ..good },
         Settings { release: 2., ..good },
         Settings { low: 0.6, ..good },
+        Settings { delay_ms: 0, ..good },
+        Settings { delay_ms: 49, ..good },
     ] {
         assert!(Micro::new(16000, network.clone(), settings).is_err());
+    }
+}
+
+/// `run` checks after every packet that fewer samples than the delay are missing. One sample at a time shows every moment.
+#[test]
+fn nothing_waits_longer_than_the_delay() {
+    for delay in DELAYS {
+        let mut f = delayed(64, 16000, delay);
+        let input = signal(8000);
+        assert_eq!(run(&mut f, &input, 1).len(), input.len());
     }
 }

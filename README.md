@@ -111,7 +111,7 @@ Counts for every call are in [results/](results/). Rebuild any table with `pytho
 | `micro-64` | 58,192 | 121 KB | 0.05% | 0.12% |
 | **`micro-128`**, start here | 214,672 | 439 KB | 0.08% | 0.16% |
 
-One program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move by a tenth from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01% each for `micro-32` and 0.02% for `micro-64` with 100 calls on a thread. Delay is 48 ms for every size.
+One program per call on an Intel i5-8400, with audio arriving at the speed of speech and another program reading the result. Read these as about right: they move by a tenth from one minute to the next. In 20 ms packets most of the cost is moving the audio: a program that only copies it takes 0.08%. Many calls inside one server process are cheaper: about 0.01% each for `micro-32` and 0.02% for `micro-64` with 100 calls on a thread. Delay is 48 ms for every size, and can be [set shorter](#less-delay).
 
 ## Use it
 
@@ -144,6 +144,15 @@ filter.finish(|samples| send(samples)); // at the end of the call
 ```
 
 It accepts 8, 16, 24, 32, 44.1 and 48 kHz. All scores above were measured at 16 kHz.
+
+### Less delay
+
+A sample waits 48 ms at most. `delay=16` on the command line, or `Settings { delay_ms: 16, ..settings }` in the library, makes that 16 ms. Any whole number from 1 to 48 works. Only `micro-128` was tested with less than 48, at 16. It costs about 0.1 points of word error for one person alone, and about one more lost first word in 100 beginnings. [CHANGELOG.md](CHANGELOG.md) has the numbers. **Keep 48 unless every millisecond counts.**
+
+### Other builds of the same networks
+
+- [Assembly](https://github.com/MrFruitDude/micro-voice-isolation/tree/assembly), for less processor time. Its releases also hold six smaller 4-bit models, which this version reads too.
+- [Machine code](https://github.com/MrFruitDude/micro-voice-isolation/tree/machine-code), written byte by byte, for Linux on Intel and AMD.
 
 ## Train it and test it
 

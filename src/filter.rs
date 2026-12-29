@@ -6,7 +6,8 @@ use std::sync::{Arc, OnceLock};
 use wide::{f32x8 as F, i16x8 as S, i32x8 as I};
 
 const SIDE: usize = 3;
-const MAX_HOP: usize = 48_000 * 32 / 1000;
+/// Samples filtered at a time.
+const PIECE: usize = 512;
 type Taps = [f32; SIDE + 1];
 type Basis = [Taps; 8];
 const RATES: [u32; 6] = [8000, 16000, 24000, 32000, 44100, 48000];
@@ -24,6 +25,8 @@ pub struct Settings {
     pub release: f32,
     /// How strongly the 8 band gains act while the gate is open, 0 to 1.
     pub mask: f32,
+    /// A sample leaves at the latest this many ms after it came in, 1 to 48. Less delay costs a few beginnings of words.
+    pub delay_ms: u32,
 }
 
 impl Settings {
@@ -36,6 +39,7 @@ impl Settings {
             high: 0.56,
             release: 0.76,
             mask: if width == 32 { 0.86 } else { 0.95 },
+            delay_ms: 48,
         }
     }
 
@@ -46,6 +50,7 @@ impl Settings {
             && self.low < self.high
             && (0. ..=1.).contains(&self.release)
             && (0. ..=1.).contains(&self.mask)
+            && (1..=48).contains(&self.delay_ms)
     }
 }
 
@@ -54,7 +59,6 @@ impl Settings {
 struct Filter {
     basis: &'static Basis,
     settings: Settings,
-    last: Taps,
     hold: f32,
 }
 
@@ -78,7 +82,6 @@ impl Filter {
         Ok(Self {
             basis: BASES[slot].get_or_init(|| Self::basis(rate)),
             settings,
-            last: [0.; SIDE + 1],
             hold: 0.,
         })
     }
@@ -98,27 +101,10 @@ impl Filter {
         }
         taps
     }
-
-    fn apply(&mut self, x: &[i16], y: &mut [i16], prediction: &[f32; 16], first: bool) {
-        let next = self.predict(prediction);
-        let n = y.len();
-        assert!(x.len() >= n + SIDE * 2);
-        let blend = if first { 0 } else { n / 4 };
-        let (ramp, rest) = y.split_at_mut(blend);
-        if blend != 0 {
-            let delta: Taps = std::array::from_fn(|k| (next[k] - self.last[k]) / blend as f32);
-            convolve::<true>(x, ramp, self.last, delta);
-        }
-        if next == [0.; SIDE + 1] {
-            rest.fill(0);
-        } else {
-            convolve::<false>(&x[blend..], rest, next, [0.; SIDE + 1]);
-        }
-        self.last = next;
-    }
 }
 
-fn convolve<const RAMP: bool>(x: &[i16], dst: &mut [i16], taps: Taps, delta: Taps) {
+/// `x` begins 3 samples before the first output, which lies `at` samples into the ramp.
+fn convolve<const RAMP: bool>(x: &[i16], dst: &mut [i16], taps: Taps, delta: Taps, at: usize) {
     let (blocks, tail) = dst.as_chunks_mut::<8>();
     for (i, out) in blocks.iter_mut().enumerate() {
         let chunk = &x[i * 8..i * 8 + 14];
@@ -129,7 +115,7 @@ fn convolve<const RAMP: bool>(x: &[i16], dst: &mut [i16], taps: Taps, delta: Tap
         let coeff = |k: usize| {
             let start = F::splat(taps[k]);
             if RAMP {
-                let time = F::from_array([0., 1., 2., 3., 4., 5., 6., 7.]) + F::splat((8 * i) as f32);
+                let time = F::from_array([0., 1., 2., 3., 4., 5., 6., 7.]) + F::splat((8 * i + at) as f32);
                 start + time * F::splat(delta[k])
             } else {
                 start
@@ -144,7 +130,7 @@ fn convolve<const RAMP: bool>(x: &[i16], dst: &mut [i16], taps: Taps, delta: Tap
     // Only 44.1 kHz leaves a partial vector.
     for (n, out) in tail.iter_mut().enumerate() {
         let i = blocks.len() * 8 + n;
-        let t = |k: usize| taps[k] + delta[k] * i as f32;
+        let t = |k: usize| taps[k] + delta[k] * (i + at) as f32;
         let a = x[i + 3] as f32;
         let b = x[i + 2] as f32 + x[i + 4] as f32;
         let c = x[i + 1] as f32 + x[i + 5] as f32;
@@ -154,15 +140,25 @@ fn convolve<const RAMP: bool>(x: &[i16], dst: &mut [i16], taps: Taps, delta: Tap
 }
 
 /// The filter for one mono PCM16 microphone.
+///
+/// Every 32 ms the newest block of sound gives a decision. A sample leaves at the latest `delay` samples after it came in, under the
+/// newest decision there is at that moment. With 48 ms that decision has always heard 16 ms or more beyond the sample.
 pub struct Micro {
     network: Arc<Network>,
     tables: &'static spectrum::Tables,
     state: State,
     filter: Filter,
-    input: Box<[i16]>,
-    hop: usize,
-    filled: usize,
-    first: bool,
+    /// The newest samples, silence before the call. The last one is sample number `taken` - 1 of the call.
+    sound: Vec<i16>,
+    block: usize,
+    delay: usize,
+    ramp: usize,
+    /// Samples taken in, and given back.
+    taken: usize,
+    given: usize,
+    /// Gains before and after the newest decision.
+    old: Taps,
+    new: Taps,
 }
 
 impl Micro {
@@ -172,68 +168,98 @@ impl Micro {
             return Err("unusable settings");
         }
         let filter = Filter::new(rate, settings)?;
-        let hop = (rate as usize * 32 + 500) / 1000;
+        let block = (rate as usize * 32 + 500) / 1000;
+        let delay = rate as usize * settings.delay_ms as usize / 1000;
+        let mut sound = Vec::with_capacity(2 * block + delay + SIDE);
+        sound.resize(block + delay + SIDE, 0);
         Ok(Self {
             state: State::new(&network),
             network,
             tables: spectrum::Tables::shared(),
             filter,
-            input: vec![0; SIDE + hop / 2 + hop].into_boxed_slice(),
-            hop,
-            filled: 0,
-            first: true,
+            sound,
+            block,
+            delay,
+            ramp: rate as usize / 125,
+            taken: 0,
+            given: 0,
+            old: [0.; SIDE + 1],
+            new: [0.; SIDE + 1],
         })
     }
 
-    /// Delay to allow for when the host needs one output sample per input sample: 48 ms.
+    /// Delay to allow for when the host needs one output sample per input sample.
     pub fn delay_samples(&self) -> usize {
-        self.input.len() - SIDE
+        self.delay
     }
 
     /// Samples taken in but not yet given back.
     pub fn pending(&self) -> usize {
-        self.filled + if self.first { 0 } else { self.hop / 2 }
+        self.taken - self.given
     }
 
     /// Forget the call. Use it before another person takes the microphone.
     pub fn reset(&mut self) {
         self.state = State::new(&self.network);
-        self.filter.last.fill(0.);
         self.filter.hold = 0.;
-        self.input.fill(0);
-        self.filled = 0;
-        self.first = true;
+        self.sound.clear();
+        self.sound.resize(self.block + self.delay + SIDE, 0);
+        self.taken = 0;
+        self.given = 0;
+        self.old.fill(0.);
+        self.new.fill(0.);
     }
 
-    fn advance(&mut self) -> &[i16] {
-        let hop = self.hop;
-        let split = SIDE + hop / 2;
-        let power = spectrum::power(&self.input[split..], self.tables);
-        let gains = self.state.predict(&self.network, &power);
-        let mut scratch = [0; MAX_HOP];
-        self.filter.apply(&self.input, &mut scratch[..hop], &gains, self.first);
-        let start = if self.first { hop / 2 } else { 0 };
-        self.input.copy_within(hop.., 0);
-        // Only the last half-hop and the FIR margin carry over. Use the rest
-        // as a queue, overwriting output with new input at the same rate.
-        self.input[split..split + start].fill(0);
-        self.input[split + start..].copy_from_slice(&scratch[start..hop]);
-        self.first = false;
-        self.filled = 0;
-        &self.input[split + start..]
+    fn decide(&mut self) {
+        let power = spectrum::power(&self.sound[self.sound.len() - self.block..], self.tables);
+        let next = self.filter.predict(&self.state.predict(&self.network, &power));
+        // The first gains have nothing to come from.
+        self.old = if self.taken == self.block { next } else { self.new };
+        self.new = next;
+        let spare = self.sound.len() - (self.block + self.delay + SIDE);
+        self.sound.drain(..spare);
+    }
+
+    /// Give back every sample that the decision made after `from` samples is meant for. The next decision comes too late for them.
+    fn give(&mut self, from: usize, emit: &mut impl FnMut(&[i16])) {
+        // `now` is when a sample is due, so the decision is for those due from `from` until the next one.
+        let end = (from + self.block).min(self.taken + self.delay - SIDE);
+        let mut out = [0i16; PIECE];
+        while self.given + self.delay < end {
+            let now = self.given + self.delay;
+            let into = now - from;
+            let ramping = into < self.ramp && self.old != self.new;
+            let mut n = (end - now).min(PIECE);
+            if ramping {
+                n = n.min(self.ramp - into);
+            }
+            let at = self.sound.len() + self.given - self.taken - SIDE;
+            let x = &self.sound[at..at + n + 2 * SIDE];
+            if ramping {
+                let delta = std::array::from_fn(|k| (self.new[k] - self.old[k]) / self.ramp as f32);
+                convolve::<true>(x, &mut out[..n], self.old, delta, into);
+            } else if self.new == [0.; SIDE + 1] {
+                out[..n].fill(0);
+            } else {
+                convolve::<false>(x, &mut out[..n], self.new, [0.; SIDE + 1], 0);
+            }
+            emit(&out[..n]);
+            self.given += n;
+        }
     }
 
     /// Take any number of samples. `emit` gets the filtered ones, aligned with the input, as they become ready.
     pub fn process(&mut self, mut samples: &[i16], mut emit: impl FnMut(&[i16])) {
-        let hop = self.hop;
         while !samples.is_empty() {
-            let n = samples.len().min(hop - self.filled);
-            let start = SIDE + hop / 2 + self.filled;
-            self.input[start..start + n].copy_from_slice(&samples[..n]);
-            self.filled += n;
+            let from = self.taken / self.block * self.block;
+            let n = samples.len().min(from + self.block - self.taken);
+            self.sound.extend_from_slice(&samples[..n]);
+            self.taken += n;
             samples = &samples[n..];
-            if self.filled == hop {
-                emit(self.advance());
+            self.give(from, &mut emit);
+            if self.taken == from + self.block {
+                self.decide();
+                self.give(self.taken, &mut emit);
             }
         }
     }
@@ -241,13 +267,13 @@ impl Micro {
     /// Give back the remaining samples and forget the call.
     pub fn finish(&mut self, mut emit: impl FnMut(&[i16])) {
         let mut left = self.pending();
+        let silence = [0; PIECE];
         while left != 0 {
-            let start = SIDE + self.hop / 2 + self.filled;
-            self.input[start..].fill(0);
-            let output = self.advance();
-            let n = left.min(output.len());
-            emit(&output[..n]);
-            left -= n;
+            self.process(&silence, |x| {
+                let n = left.min(x.len());
+                emit(&x[..n]);
+                left -= n;
+            });
         }
         self.reset();
     }

@@ -52,9 +52,13 @@ every unit. In short: remember how loud the caller gets, and open only for sound
 - `hand-1.nfw` was fixed before anything was scored.
 - `hand-2.nfw` has five settings changed by hand after 20 tries, looking at ICSI meetings, callers far away and callers alone. The dinners and the AMI meetings
   were not looked at.
+- `hand-3.nfw`, from `handmade_3.py`, is the best of 73 further designs. It remembers the caller's loudness in eight regions of the voice, counts sudden
+  starts of words extra, and lets the soft sounds after a confident syllable through. Every design was judged on practice clips of the same kind, and
+  hand-3 was fixed before the recordings below were heard.
 
 ```sh
 python3 binary/handmade.py hand.nfw strict=12 lax=30 linger=0.98 rest=5.5 attack=0.35     # hand-2.nfw again
+python3 binary/handmade_3.py hand.nfw                                                     # hand-3.nfw again
 build/micro hand.nfw <in.pcm >out.pcm                                                     # any Micro program runs it
 python3 binary/build.py binary/hand-2.nfw                                                 # or make it a program of its own
 ```
@@ -64,7 +68,8 @@ Parakeet TDT 0.6B v2 word error rates (%) on 249 real recordings with other peop
 | | All | Dinners (77) | AMI (72) | ICSI (100) |
 |---|---:|---:|---:|---:|
 | No filter | 110.6 | 137.5 | 106.2 | 93.6 |
-| **hand-2** | **39.4** | **49.5** | **39.0** | **32.1** |
+| hand-2 | 39.4 | 49.5 | 39.0 | 32.1 |
+| **hand-3** | **27.0** | **19.6** | **43.6** | **20.2** |
 | micro-64, trained | 35.2 | 36.0 | 34.7 | 35.1 |
 | micro-32, trained | 22.0 | 21.1 | 30.5 | 16.4 |
 | micro-128, trained | 18.0 | 17.7 | 22.7 | 14.7 |
@@ -73,3 +78,13 @@ Parakeet TDT 0.6B v2 word error rates (%) on 249 real recordings with other peop
 
 Against no filter hand-2 saves 71 points [60, 82], against micro-32 it loses 17 [12, 23]. DeepFilterNet3 and RNNoise are made to remove noise, not other people. With
 the caller alone (15 recordings) no difference to no filter is shown: 7.3 against 7.0. hand-1 was not heard.
+
+hand-3 on the other tests, word error in %:
+
+| | hand-3 | micro-32 | micro-128 | No filter |
+|---|---:|---:|---:|---:|
+| Caller alone, quiet (15 recordings) | 7.3 | 7.0 | 7.0 | 7.0 |
+| Caller alone in rooms with echo (216 made clips) | 5.1 | 12.7 | 5.2 | 5.0 |
+| The same with a second talker | 23.6 | 20.9 | 14.4 | 33.8 |
+
+Where it is weak: it hardly lowers another voice that is 20 dB softer than the caller, and it shuts the caller out when they suddenly get 21 dB softer.

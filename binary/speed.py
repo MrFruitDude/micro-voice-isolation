@@ -37,9 +37,11 @@ def table(title, results, unit, scale):
         base = None
         for n in programs:
             cpu, instructions, cycles = (statistics.median(r[i] for r in results[w, n]) for i in range(3))
-            low, high = (statistics.quantiles([r[2] for r in results[w, n]], n=4)[i] for i in (0, 2)) if len(results[w, n]) > 2 else (cycles, cycles)
-            base = base or cycles
-            print(f"  micro-{w:<4}{n:12} CPU {cpu * scale:9.4f} {unit}   million instructions {instructions / 1e6:9.3f}   million cycles {cycles / 1e6:9.3f} [{low / 1e6:.3f}-{high / 1e6:.3f}]  {cycles / base:.3f} of {next(iter(programs))}", flush=True)
+            column = 2 if cycles else 0
+            low, high = (statistics.quantiles([r[column] for r in results[w, n]], n=4)[i] for i in (0, 2)) if len(results[w, n]) > 2 else (0, 0)
+            now = cycles or cpu  # many virtual machines do not count cycles
+            base = base or now
+            print(f"  micro-{w:<4}{n:12} CPU {cpu * scale:9.4f} {unit}   million instructions {instructions / 1e6:9.3f}   million cycles {cycles / 1e6:9.3f} [{low / (1e6 if cycles else 1 / scale):.3f}-{high / (1e6 if cycles else 1 / scale):.3f}]  {now / base:.3f} of {next(iter(programs))}", flush=True)
 
 
 with tempfile.NamedTemporaryFile(dir="/dev/shm") as long:

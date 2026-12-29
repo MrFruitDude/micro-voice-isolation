@@ -57,13 +57,17 @@ build/micro hand.nfw <in.pcm >out.pcm                                           
 python3 binary/build.py binary/hand-2.nfw                                                 # or make it a program of its own
 ```
 
-A guess at the wrong words of 100, from how long the gate is wrongly open or shut on 264 real recordings. It is no recognizer, and it has misjudged
-networks trained for a short time. Word error is still to be measured.
+Word error in %, Parakeet TDT 0.6B v2, on 249 real recordings in which other people talk:
 
-| | Dinners | ICSI | AMI | Distant callers cut off |
+| | All | Dinners (77) | AMI (72) | ICSI (100) |
 |---|---:|---:|---:|---:|
-| hand-1 | 33.6 | 27.2 | 29.4 | 16.7% |
-| **hand-2** | **28.4** | **10.2** | **28.2** | **0.6%** |
-| micro-64, trained | 27.3 | 14.2 | 29.4 | 0.0% |
-| micro-32, trained | 13.1 | 6.1 | 20.4 | 20.4% |
-| micro-128, trained | 12.2 | 7.0 | 16.1 | 0.0% |
+| No filter | 110.6 | 137.5 | 106.2 | 93.6 |
+| **hand-2** | **39.4** | **49.5** | **39.0** | **32.1** |
+| micro-64, trained | 35.2 | 36.0 | 34.7 | 35.1 |
+| micro-32, trained | 22.0 | 21.1 | 30.5 | 16.4 |
+| micro-128, trained | 18.0 | 17.7 | 22.7 | 14.7 |
+| DeepFilterNet3 | 43.4 | 42.5 | 62.4 | 29.7 |
+| RNNoise | 64.4 | 80.6 | 61.9 | 54.0 |
+
+Against no filter hand-2 saves 71 points [60, 82], against micro-32 it loses 17 [12, 23]. DeepFilterNet3 and RNNoise are made to remove noise, not other people. With
+the caller alone (15 recordings) no difference to no filter is shown: 7.3 against 7.0. hand-1 was not heard.

@@ -4,6 +4,8 @@
 
 A tiny streaming filter for voice calls, written entirely in assembly, for Linux, Mac and Windows. It keeps the person nearest the microphone and silences other people, so a speech recognizer writes down only the caller's words.
 
+[Download the models on Hugging Face](https://huggingface.co/simonroetzer/micro-voice-isolation)
+
 It is built for speech recognition, not for listening. It turns sound down and cannot restore a damaged voice.
 
 ## Optional 4-bit models

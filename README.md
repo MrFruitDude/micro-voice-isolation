@@ -230,6 +230,15 @@ python benchmark/score.py run data/calls --asr 'python benchmark/asr_whisper.py'
 
 Another recognizer will give other numbers.
 
+## Micro Studio (multi-speaker separation)
+
+For offline listening, diarization, and separating **1 to 16 overlapping speakers** into individual lossless-sum WAV tracks on CPU, see **[studio/](studio/README.md)**. It leaves the streaming Micro assembly filter and weights untouched.
+
+- **60 / 60** overlapping voices improved and **24 / 24** exact automatic speaker counts across `holdout-01` (`+16.74 dB` median overlap SI-SDR gain) and sealed unseen all-English `holdout-02` (`+16.55 dB`), including simultaneous-start mixes with zero solo turns.
+- **11.38% cpWER** (**92.49%** overlap word recall) with Whisper `large-v3-turbo` on overlapping speech vs **65.50%** for WhisperX-style mono transcription, and built-in **`diarization.rttm`** output (**12.06%** strict DER on VoxConverse at `$0.012/audio-hr` CPU).
+
+[![Micro Studio v3 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
+
 ## Changes and releases
 
 [CHANGELOG.md](CHANGELOG.md) lists what changed. [RELEASING.md](RELEASING.md) explains how a version is made and how to check a download.

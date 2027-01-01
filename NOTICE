@@ -70,3 +70,26 @@ Libraries in the downloadable programs
 The Linux programs contain musl libc, MIT (https://musl.libc.org). The Windows
 program contains start-up code of mingw-w64 (https://www.mingw-w64.org), public
 domain and Zope Public License 2.1.
+
+Micro Studio (studio/)
+----------------------
+Micro Studio is an offline Rust multi-speaker separation and diarization
+pipeline in studio/. No third-party model weights or benchmark audio files are
+included in this repository; users download and SHA-256-verify them separately:
+
+- MossFormer2 SS 16k ONNX by Alibaba Speech Lab, ONNX export by connlark
+  (https://huggingface.co/connlark/mossformer2-ss-16k-onnx), Apache 2.0.
+- Scicom CPU Voice Isolator (https://huggingface.co/Scicom-intl/voice-isolator-cpu),
+  Apache 2.0.
+- pyannote segmentation & WeSpeaker embedding ONNX conversions by Fredrik
+  Karlsson Speech (https://huggingface.co/FredrikKarlssonSpeech/pyannote-speaker-diarization-onnx),
+  CC BY 4.0.
+- Nearfield Best v2.3.1 (https://github.com/Ground-State-Foundry/nearfield),
+  Apache 2.0, and GTCRN (https://github.com/Xiaobin-Rong/gtcrn), MIT (closest-voice mode).
+- 40C3 conference talk manifests (studio/tests/heldout/sources.tsv and
+  studio/tests/heldout2/sources.tsv) reference CC BY 4.0 recordings from
+  https://media.ccc.de/c/40c3. No audio is included.
+- Diarization benchmarks (studio/diarization-benchmark.md and
+  studio/common-benchmarks.md) report measurements on the AMI Meeting Corpus
+  (CC BY 4.0), ICSI Meeting Corpus (CC BY 4.0), and VoxConverse (CC BY 4.0).
+  No audio is included.

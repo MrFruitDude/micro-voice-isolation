@@ -1,0 +1,5 @@
+/target/
+/models/
+/out/
+*.wav
+*.onnx

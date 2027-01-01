@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'">
+<title>Micro · Voice separation</title>
+<style>
+:root {
+  --ink: #101a2c; --panel: #162339; --line: #33435c; --paper: #f0f6ff;
+  --dim: #acbdd4; --voice: #74efda; --others: #c9adff; --noise: #ffbd86;
+  --focus-color: var(--voice);
+  font: 15px/1.35 "Avenir Next", "Helvetica Neue", system-ui, sans-serif;
+  background: var(--ink); color: var(--paper); font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+main { max-width: 1100px; margin: auto; padding: 0 clamp(16px,4vw,48px) 24px }
+header, h1, nav, .transport, .tools, .row, .controls, .heading, label {
+  display: flex; align-items: center;
+}
+header { justify-content: space-between; padding: 23px 0; gap: 15px }
+h1 { font-size: 22px; letter-spacing: -1px; margin: 0; font-weight: 700; gap: 10px }
+h1 svg { width: 30px; color: var(--voice) }
+h1 span { font-size: 15px; letter-spacing: -.25px; font-weight: 500; color: var(--dim);
+  border-left: 1px solid var(--line); padding-left: 15px; margin-left: 5px }
+nav { border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px }
+button, a, input { font: inherit; touch-action: manipulation; cursor: pointer }
+button, a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap;
+  font-weight: 600; font-size: 13px; color: var(--dim); border: 0; background: transparent;
+  min-height: 35px; border-radius: 8px; padding: 0 14px; text-decoration: none }
+button:hover, a:hover { color: white; background: #263750 }
+:focus-visible { outline: 2px solid white; outline-offset: 3px }
+svg { width: 18px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linejoin: round; stroke-linecap: round }
+nav button[aria-pressed=true] { color: var(--ink); background: var(--paper) }
+kbd { font-family: inherit; opacity: .72; font-size: 10px; border: 1px solid; border-radius: 4px; padding: 0 3px }
+.scope { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: #111f35 }
+.heading { padding: 16px 22px 0; justify-content: space-between; gap: 10px; min-height: 52px }
+h2 { font-size: 17px; letter-spacing: -.35px; margin: 0; font-weight: 600 }
+#title { color: var(--focus-color) }
+#readout { color: var(--dim); font-size: 13px; white-space: pre; text-align: right }
+#terrain { width: 100%; height: clamp(230px,37vw,398px); display: block; cursor: crosshair }
+#terrain:focus-visible { outline-offset: -3px }
+.transport { gap: 16px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--panel) }
+#play { width: 46px; height: 46px; flex-shrink: 0; border-radius: 50%; background: var(--focus-color); color: var(--ink); padding: 0 }
+#play:hover { filter: brightness(1.1) }
+#play svg { width: 23px; stroke-width: 1; fill: currentColor }
+#play[aria-label=Play] svg:last-child, #play[aria-label=Pause] svg:first-child { display: none }
+#back, .download { width: 36px; padding: 0; flex-shrink: 0 }
+#back { margin: 0 -7px }
+#back svg { width: 23px }
+.clock { font-size: 13px; font-weight: 600 }
+#duration { color: var(--dim) }
+.timeline { position: relative; height: 46px; flex: 1; min-width: 0 }
+#wave, #seek { position: absolute; width: 100%; height: 100%; margin: 0; top: 0; left: 0 }
+#seek { opacity: 0 }
+.timeline:focus-within { outline: 2px solid white; outline-offset: 3px; border-radius: 4px }
+.tools { padding: 24px 0 12px; gap: 18px }
+.tools h2 { margin-right: auto }
+.tools button { padding: 0 10px; background: #243550; color: var(--paper) }
+.tools button:hover { background: var(--line) }
+label { font-size: 13px; gap: 6px; color: var(--dim); cursor: pointer }
+input[type=checkbox] { margin: 0; width: 16px; height: 16px; accent-color: var(--voice) }
+.row { display: grid; gap: 14px; grid-template-columns: minmax(185px,1.15fr) auto 2fr 64px 36px;
+  border-top: 1px solid var(--line); padding: 13px 0 }
+.row:last-child { border-bottom: 1px solid var(--line) }
+.name { display: flex; align-items: center; font-weight: 600; gap: 12px; letter-spacing: -.25px }
+.name:before { content: ""; width: 5px; height: 22px; background: var(--tint); border-radius: 4px }
+.row[data-heard=false] .name { color: var(--dim) }
+.row[data-heard=false] .name:before { opacity: .42 }
+.controls { gap: 5px }
+.controls button { min-width: 61px; border: 1px solid var(--line); padding: 0 10px }
+.solo[aria-pressed=true], .mute[aria-pressed=true] { background: var(--tint); color: var(--ink); border-color: transparent }
+.mute[aria-pressed=true] { background: #d1def1 }
+.level { display: flex; gap: 10px; align-items: center }
+.level input { margin: 0; width: 100%; height: 34px; background: transparent; appearance: none; --fill: 100% }
+.level input::-webkit-slider-runnable-track { height: 4px; border-radius: 5px;
+  background: linear-gradient(to right, var(--tint) var(--fill), var(--line) var(--fill)) }
+.level input::-moz-range-track { height: 4px; border-radius: 5px;
+  background: linear-gradient(to right, var(--tint) var(--fill), var(--line) var(--fill)) }
+.level input::-webkit-slider-thumb { appearance: none; height: 18px; width: 12px; margin-top: -7px;
+  background: var(--paper); border: 2px solid var(--ink); border-radius: 5px }
+.level input::-moz-range-thumb { height: 16px; width: 10px; background: var(--paper); border: 2px solid var(--ink); border-radius: 5px }
+.db { color: var(--dim); text-align: right; font-size: 13px; white-space: nowrap }
+#message { color: #ffc497; margin: 16px 0 }
+#message:empty { display: none }
+footer { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--dim); font-size: 12px }
+footer a { font-size: 12px; padding: 0 6px; min-height: 32px }
+footer svg { width: 14px }
+footer span { margin-right: auto }
+[hidden] { display: none !important }
+@media(max-width: 760px) {
+  header { flex-wrap: wrap; padding: 15px 0 }
+  nav button { padding: 0 9px }
+  kbd { display: none }
+  .row { grid-template-columns: 145px auto 1fr 50px 32px; gap: 8px }
+  .controls button { min-width: 52px; padding: 0 7px }
+  .transport { gap: 11px; padding: 10px 14px }
+  .name { gap: 8px }
+}
+@media(max-width: 600px) {
+  nav { width: 100% }
+  nav button { flex: 1 }
+  header { gap: 10px }
+  .heading { padding: 12px 12px 0; gap: 4px; align-items: start; flex-direction: column }
+  #readout { font-size: 12px }
+  #terrain { height: clamp(210px,62vw,270px) }
+  .transport { padding: 8px 10px; gap: 8px }
+  #play { width: 40px; height: 40px }
+  .clock { font-size: 12px }
+  .tools { gap: 9px; padding: 14px 0 9px }
+  .tools h2 { font-size: 15px }
+  .tools button, .tools label { font-size: 12px }
+  .row { grid-template-columns: 1fr auto 54px; padding: 8px 0 4px; gap: 0 8px }
+  .row .download { grid-column: 3; grid-row: 1; justify-self: end }
+  .level { grid-column: 1 / 3 }
+  .db { text-align: right; font-size: 12px }
+  .name { font-size: 14px }
+  footer { flex-wrap: wrap; gap: 4px; justify-content: start }
+  footer span { width: 100% }
+}
+/* Embedded excerpt. Let the surrounding thread supply its own page theme. */
+:root.excerpt {
+  background: transparent; color: var(--foreground, CanvasText);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  --dim: var(--muted-foreground, GrayText); --line: var(--border, GrayText);
+  --paper: var(--foreground, CanvasText); --ink: var(--background, Canvas);
+}
+.excerpt main { padding: 0 }
+.excerpt h1 { display: none }
+.excerpt header { padding: 0 0 12px }
+.excerpt nav { width: 100% }
+.excerpt nav button { flex: 1 }
+.excerpt .scope {
+  --paper: #f0f6ff; --dim: #acbdd4; --ink: #101a2c; --line: #33435c;
+  color: var(--paper); border-radius: var(--radius, 16px)
+}
+.excerpt #terrain { height: clamp(206px,34vw,270px) }
+.excerpt .tools button { background: var(--secondary, ButtonFace); color: var(--secondary-foreground, ButtonText) }
+.excerpt .solo[aria-pressed=true], .excerpt .mute[aria-pressed=true] { color: #101a2c }
+.excerpt .tools { padding-top: 14px }
+.excerpt button:hover, .excerpt a:hover { color: white }
+.excerpt .row { padding: 8px 0 }
+.excerpt footer { margin-top: 6px }
+.excerpt :focus-visible { outline-color: var(--ring, Highlight) }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+</svg>
+<main>
+<header>
+  <h1><svg viewBox="0 0 32 32" style="stroke-width:3" aria-hidden="true"><path d="M2 14v4m5-9v14m5-19v24m5-18v12m5-15v18m5-13v8"/></svg>Micro<span>Voice separation</span></h1>
+  <nav aria-label="Listen to">
+    <button data-mode="original" aria-pressed="false" aria-keyshortcuts="A">Original <kbd>A</kbd></button>
+    <button data-mode="mix" aria-pressed="true" aria-keyshortcuts="B">Mix <kbd>B</kbd></button>
+    <button data-mode="studio" aria-pressed="false" aria-keyshortcuts="C">Studio voice <kbd>C</kbd></button>
+  </nav>
+</header>
+<section class="scope" aria-labelledby="title">
+  <div class="heading">
+    <h2 id="title" aria-live="polite">Main voice</h2>
+    <output id="readout" aria-live="off"></output>
+  </div>
+  <canvas id="terrain" tabindex="0" role="img" aria-label="Spectrum of the selected sound. Frequency runs left to right. Height shows level. Time runs from the front to the back. Move the pointer or use arrow keys here to inspect a point."></canvas>
+  <div class="transport">
+    <button id="play" aria-label="Play" title="Play or pause (Space)" aria-keyshortcuts="Space">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17L21 12Z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM15 4h4v16h-4z"/></svg>
+    </button>
+    <button id="back" title="Back 5 seconds" aria-label="Back 5 seconds">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M4 8a9 9 0 1 1-.6 7M14 8.5h-4v3h2a2 2 0 0 1 0 4h-2"/></svg>
+    </button>
+    <span class="clock" id="time">0:00.0</span>
+    <div class="timeline">
+      <canvas id="wave" aria-hidden="true"></canvas>
+      <input type="range" id="seek" min="0" step="1" value="0" aria-label="Playback position">
+    </div>
+    <span class="clock" id="duration"></span>
+  </div>
+</section>
+<p id="message" role="alert"></p>
+<section aria-labelledby="tracks">
+  <div class="tools">
+    <h2 id="tracks">Tracks</h2>
+    <label title="Add up to 18 dB to quiet tracks while soloed, with peak protection"><input type="checkbox" id="boost">Lift quiet solos</label>
+    <button id="unity">All at 0 dB</button>
+  </div>
+  <div id="rows"></div>
+</section>
+<footer>
+  <span id="info"></span>
+  <a id="save-original"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#save"/></svg>Original</a>
+  <a id="save-studio"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#save"/></svg>Studio voice</a>
+</footer>
+</main>
+<template id="track">
+  <div class="row">
+    <span class="name"></span>
+    <div class="controls">
+      <button class="mute" aria-pressed="false">Mute</button>
+      <button class="solo" aria-pressed="false">Solo</button>
+    </div>
+    <div class="level"><input type="range" min="-60" max="0" step="1" value="0"></div>
+    <output class="db">0 dB</output>
+    <a class="download"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#save"/></svg></a>
+  </div>
+</template>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+const source = (() => { try { return __AUDIO_BUNDLE__; } catch { return null; } })();
+const speakers = Object.keys(source || {}).filter(key => /^speaker-[1-9]\d*$/.test(key))
+  .sort((a,b) => Number(a.slice(8))-Number(b.slice(8)));
+const tracks = speakers.length ? [...speakers, "noise"] : ["voice", "others", "noise"];
+const names = {voice:"Main voice", others:"Other voices", noise:"Background", original:"Original", studio:"Studio voice"};
+const colors = {voice:"#74efda", others:"#c9adff", noise:"#ffbd86", studio:"#8cd7ff", original:"#f0f6ff"};
+const palette = [
+  colors.voice, colors.others, "#85c4ff", "#ff9bb9", "#d9e880", "#9ba9ff",
+  "#6ce6a6", "#ffb07c", "#f4a3ff", "#7de2f2", "#ffd97d", "#b7c9ff",
+  "#96f0b8", "#ff8fa3", "#c8f078", "#a8b8ff",
+];
+speakers.forEach((key, index) => {
+  names[key] = "Speaker "+key.slice(8);
+  colors[key] = palette[index % palette.length];
+});
+const audio = {}, rows = {}, faders = {}, buffers = {}, gains = {};
+let mode = speakers.length ? "original" : "mix", solo = speakers.length ? null : "voice";
+let rate, length, ctx, playing = false, startTime, offset = 0;
+let sources = [], active = [], tint, peaks, lastTick = -Infinity;
+const animation = matchMedia("(prefers-reduced-motion: reduce)");
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function clock(seconds) {
+  const ticks = Math.floor(seconds * 10);
+  return Math.floor(ticks / 600) + ":" + String(Math.floor(ticks / 10) % 60).padStart(2, "0") + "." + (ticks % 10);
+}
+
+// Read PCM directly to preserve the source time base through seeking and spectral analysis.
+function readWave(key, encoded) {
+  const raw = atob(encoded), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const wav = new DataView(bytes.buffer);
+  let fmt, data, size;
+  for (let i = 12; i + 8 <= bytes.length;) {
+    const chunk = raw.slice(i, i+4), n = wav.getUint32(i+4, true);
+    if (chunk === "fmt ") fmt = i+8;
+    if (chunk === "data") { data = i+8; size = n; break; }
+    i += 8 + n + n%2;
+  }
+  if (!fmt || !data || !size || data+size > bytes.length || wav.getUint16(fmt+2,true) !== 1)
+    throw Error("Invalid mono WAV for " + names[key]);
+  const type = wav.getUint16(fmt,true), bits = wav.getUint16(fmt+14,true);
+  if (!(type === 1 && bits === 16) && !(type === 3 && bits === 32))
+    throw Error("Use 16-bit PCM or 32-bit floating point WAV.");
+  const hz = wav.getUint32(fmt+4,true), count = size * 8 / bits;
+  if (!hz || !Number.isInteger(count) || (rate && (hz !== rate || count !== length)))
+    throw Error("All tracks must have the same sample rate and length.");
+  rate = hz; length = count;
+  const pcm = new Float32Array(count);
+  let peak = 0, power = 0;
+  for (let i=0; i<count; i++) {
+    const x = bits === 16 ? wav.getInt16(data+i*2,true)/32768 : wav.getFloat32(data+i*4,true);
+    pcm[i] = x; peak = Math.max(peak, Math.abs(x)); power += x*x;
+  }
+  const link = key in rows ? rows[key].querySelector("a") : $("#save-"+key);
+  link.href = URL.createObjectURL(new Blob([bytes], {type: "audio/wav"}));
+  link.download = key+".wav"; link.title = "Download "+names[key]+" WAV";
+  link.setAttribute("aria-label", link.title);
+  return {pcm, peak, rms:Math.sqrt(power/count)};
+}
+function makeTrack(key) {
+  const row = $("#track").content.firstElementChild.cloneNode(true);
+  const mute = row.querySelector(".mute"), single = row.querySelector(".solo"), level = row.querySelector("input");
+  rows[key] = row; faders[key] = {mute:false, db:0};
+  row.style.setProperty("--tint", colors[key]);
+  row.querySelector(".name").textContent = names[key];
+  mute.setAttribute("aria-label", "Mute "+names[key]);
+  single.setAttribute("aria-label", "Solo "+names[key]);
+  level.setAttribute("aria-label", names[key]+" volume");
+  mute.onclick = () => {
+    if (solo === key) solo = null;
+    faders[key].mute = !faders[key].mute;
+    select("mix");
+  };
+  single.onclick = () => {
+    solo = mode === "mix" && solo === key ? null : key;
+    faders[key].mute = false;
+    select("mix");
+  };
+  level.oninput = () => { faders[key].db = Number(level.value); select("mix"); };
+  $("#rows").appendChild(row);
+}
+function select(next) {
+  mode = next;
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  const mix = {original:0, studio:0};
+  if (mode !== "mix") mix[mode] = 1;
+  for (const key of tracks) {
+    const f = faders[key], row = rows[key], a = audio[key];
+    const selected = mode === "mix" && solo === key;
+    const heard = mode === "mix" && (!solo || selected) && !f.mute;
+    const boost = selected && $("#boost").checked && a.rms > 0 ?
+      Math.max(1, Math.min(10**(18/20), .89/a.peak, (audio.voice || audio.original).rms/a.rms)) : 1;
+    mix[key] = heard ? boost * 10**(f.db/20) : 0;
+    row.dataset.heard = heard;
+    row.querySelector(".mute").setAttribute("aria-pressed", f.mute);
+    row.querySelector(".solo").setAttribute("aria-pressed", selected);
+    const volume = row.querySelector("input");
+    volume.value = f.db;
+    volume.style.setProperty("--fill", (f.db+60)/60*100+"%");
+    volume.setAttribute("aria-valuetext", f.db+" decibels");
+    const db = Math.round(f.db + 20*Math.log10(boost));
+    row.querySelector(".db").textContent = (db>0?"+":"")+db+" dB";
+  }
+  // All sources run on one clock. Listening changes only their gain.
+  active = [];
+  for (const [key, a] of Object.entries(audio)) {
+    if (mix[key]) active.push({key, pcm:a.pcm, gain:mix[key]});
+    if (ctx) gains[key].gain.setTargetAtTime(mix[key], ctx.currentTime, .003);
+  }
+  const single = active.length === 1 && active[0].key;
+  $("#title").textContent = single ? names[single] : active.length ? "Track mix" : "Muted";
+  tint = colors[single] || "#a4caff";
+  document.documentElement.style.setProperty("--focus-color", tint);
+  if (peaks && speakers.length) updateWaveform();
+  cache.clear(); refresh();
+}
+function position() {
+  return playing ? clamp(offset+Math.round((ctx.currentTime-startTime)*rate), offset, length) : offset;
+}
+function stop() {
+  for (const s of sources) { s.onended = null; s.stop(); s.disconnect(); }
+  sources = []; playing = false; $("#play").setAttribute("aria-label","Play");
+}
+function start() {
+  if (offset >= length) offset = 0;
+  startTime = ctx.currentTime + .01;
+  for (const [key, buffer] of Object.entries(buffers)) {
+    const s = ctx.createBufferSource();
+    s.buffer = buffer; s.connect(gains[key]); sources.push(s);
+  }
+  sources[0].onended = () => { stop(); offset = length; refresh(); };
+  for (const s of sources) s.start(startTime, offset/rate);
+  playing = true; $("#play").setAttribute("aria-label","Pause");
+  requestTick();
+}
+function toggle() {
+  if (playing) { offset = position(); stop(); refresh(); return; }
+  try {
+    if (!ctx) {
+      ctx = new AudioContext();
+      for (const [key,a] of Object.entries(audio)) {
+        buffers[key] = ctx.createBuffer(1,length,rate);
+        buffers[key].copyToChannel(a.pcm,0);
+        const g = ctx.createGain();
+        g.gain.value = active.find(t => t.key === key)?.gain || 0;
+        gains[key] = g; g.connect(ctx.destination);
+      }
+    }
+    ctx.resume().catch(() => { stop(); $("#message").textContent = "Audio playback is blocked. Try opening the file in your browser."; });
+    start();
+  } catch (e) { $("#message").textContent = "Playback failed. "+e.message; }
+}
+function seek(sample) {
+  const resume = playing;
+  stop(); offset = clamp(Math.round(sample), 0, length);
+  if (resume && offset < length) start();
+  refresh();
+}
+
+// A 32 ms Hann window at 16 kHz. Cache only the visible portion of the current mix.
+const N = 512, half = N/2, layers = 54, cache = new Map();
+const real = new Float32Array(N), imag = new Float32Array(N);
+const hann = new Float32Array(N), order = new Uint16Array(N);
+const sine = new Float32Array(half), cosine = new Float32Array(half);
+for (let i=0; i<N; i++) {
+  hann[i] = .5-.5*Math.cos(2*Math.PI*i/N);
+  for (let m=i, bit=1; bit<N; bit*=2, m>>=1) order[i] = 2*order[i]+(m&1);
+  if (i<half) { sine[i] = Math.sin(-2*Math.PI*i/N); cosine[i] = Math.cos(2*Math.PI*i/N); }
+}
+function spectrum(center) {
+  if (cache.has(center)) return cache.get(center);
+  real.fill(0); imag.fill(0);
+  for (const {pcm,gain} of active) {
+    for (let i=Math.max(0,half-center); i<Math.min(N,length+half-center); i++)
+      real[order[i]] += pcm[center+i-half] * gain * hann[i];
+  }
+  for (let step=1; step<N; step*=2) {
+    for (let i=0; i<N; i+=step*2) for (let j=0; j<step; j++) {
+      const a = i+j, b = a+step, k = j*half/step;
+      const r = real[b]*cosine[k]-imag[b]*sine[k], q = real[b]*sine[k]+imag[b]*cosine[k];
+      real[b] = real[a]-r; imag[b] = imag[a]-q;
+      real[a] += r; imag[a] += q;
+    }
+  }
+  const db = new Float32Array(half+1);
+  for (let i=0; i<=half; i++) {
+    // Only interior bins have a mirrored negative-frequency partner.
+    const scale = (i && i<half ? 4 : 2)/N;
+    db[i] = 10*Math.log10((real[i]**2+imag[i]**2)*scale**2+1e-16);
+  }
+  if (cache.size >= layers*2) cache.delete(cache.keys().next().value);
+  cache.set(center,db);
+  return db;
+}
+function canvasSize(canvas) {
+  const scale = Math.min(2,devicePixelRatio || 1);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = Math.round(w*scale); canvas.height = Math.round(h*scale);
+  canvas.getContext("2d").setTransform(scale,0,0,scale,0,0);
+}
+const terrain = $("#terrain"), wave = $("#wave");
+let pointer = null, keyboard = null;
+function drawTerrain(sample) {
+  const c = terrain.getContext("2d"), w = terrain.clientWidth, h = terrain.clientHeight;
+  const left = w < 500 ? 42 : 58, depth = w*.115, bottom = h-34, span = w-left-depth-22;
+  const zHeight = (h-48)*.48, amplitude = (h-48)-zHeight;
+  const project = hz => Math.log1p(hz/280)/Math.log1p(rate/560)*span;
+  const step = Math.round(rate/20), front = Math.floor(sample/step);
+  const maxLayer = Math.min(layers-1,Math.floor((length-1)/step)-front);
+  const mark = (x,y,X,Y) => { c.beginPath(); c.moveTo(x,y); c.lineTo(X,Y); c.stroke(); };
+  c.clearRect(0,0,w,h); c.lineWidth = 1; c.font = "11px system-ui";
+  c.strokeStyle = "#31435f"; c.fillStyle = "#b9cbe0";
+  c.textBaseline = "middle"; c.textAlign = "right";
+  for (const level of [-90,-60,-30,0]) {
+    const y = bottom-(1+level/90)*amplitude;
+    mark(left,y,left+depth,y-zHeight);
+    mark(left+depth,y-zHeight,left+depth+span,y-zHeight);
+    c.fillText(level === 0 ? "0 dB" : level, left-7,y);
+  }
+  c.textAlign = "center";
+  for (const hz of (w<530 ? [0,500,2000,8000] : [0,125,250,500,1000,2000,4000,8000])) {
+    if (hz>rate/2) continue;
+    const x = left+project(hz);
+    mark(x,bottom,x+depth,bottom-zHeight);
+    const label = hz>=1000 ? hz/1000+"k" : hz || "Hz";
+    c.fillText(label, x, bottom+17);
+  }
+  c.textAlign = "left";
+  for (const time of [0,1,2]) {
+    const z = time*rate/(step*(layers-1));
+    if (time && time*rate > length-sample) continue;
+    const x = left+span+depth*z, y = bottom-zHeight*z;
+    mark(x,y,x+4,y);
+    c.fillText(time ? "+"+time+"s" : "Now",x+6,y);
+  }
+  let point, best = Infinity;
+  for (let l=maxLayer; l>=0; l--) {
+    const z = l/(layers-1), x0 = left+depth*z, y0 = bottom-zHeight*z;
+    const center = l ? (front+l)*step : sample, db = spectrum(center);
+    c.beginPath(); c.moveTo(x0,y0);
+    for (let i=0; i<=half; i++) {
+      const hz = i*rate/N, x = x0+project(hz), y = y0-amplitude*clamp(1+db[i]/90,0,1);
+      c.lineTo(x,y);
+      if (pointer || keyboard) {
+        const d = pointer ? (pointer.x-x)**2+(pointer.y-y)**2 : (keyboard.bin-i)**2+(keyboard.layer-l)**2;
+        if (d <= best) { best=d; point = {x,y,y0,center,hz,db:db[i],layer:l,bin:i}; }
+      }
+    }
+    c.lineTo(x0+span,y0);
+    c.fillStyle = "#111f35"; c.globalAlpha = .86; c.fill();
+    c.strokeStyle = tint; c.globalAlpha = l ? .23+.60*(1-z) : 1; c.lineWidth = l ? 1 : 2; c.stroke();
+  }
+  c.globalAlpha = 1;
+  if (point) {
+    const {x,y,y0,center,hz,db} = point;
+    c.strokeStyle = "#fff"; c.lineWidth = 1; mark(x,y,x,y0);
+    c.beginPath(); c.arc(x,y,4,0,2*Math.PI); c.fillStyle = "#fff"; c.fill();
+    $("#readout").textContent = clock(center/rate)+"    "+Math.round(hz)+" Hz    "+(db < -120 ? "< −120" : db.toFixed(1))+" dBFS";
+  } else {
+    $("#readout").textContent = "Frequency  ×  time  ×  level";
+  }
+}
+// Solo shows where that person speaks. The full mix shares the original timeline.
+function updateWaveform() {
+  const track = speakers.length && active.length === 1 ? audio[active[0].key] : audio.original;
+  const count = Math.max(1,Math.floor(wave.clientWidth/3));
+  if (track.peaks?.length === count) { peaks = track.peaks; return; }
+  peaks = track.peaks = new Float32Array(count);
+  const {pcm,peak} = track;
+  for (let i=0; i<count; i++) {
+    const end = Math.floor((i+1)*length/count);
+    for (let j=Math.floor(i*length/count); j<end; j++) peaks[i] = Math.max(peaks[i], Math.abs(pcm[j]));
+    peaks[i] = Math.sqrt(peaks[i]/(peak || 1));
+  }
+}
+function resize() {
+  canvasSize(terrain); canvasSize(wave);
+  updateWaveform();
+  refresh();
+}
+function refresh() {
+  if (!peaks) return;
+  const sample = position();
+  $("#time").textContent = clock(sample/rate);
+  $("#seek").value = sample;
+  $("#seek").setAttribute("aria-valuetext", clock(sample/rate)+" of "+clock(length/rate));
+  const c = wave.getContext("2d"), w = wave.clientWidth, h = wave.clientHeight;
+  c.clearRect(0,0,w,h);
+  const x = sample/length*w;
+  for (let i=0; i<peaks.length; i++) {
+    const u = i*w/peaks.length, size = Math.max(2,peaks[i]*(h-6));
+    c.fillStyle = u<x ? tint : "#728bac"; c.fillRect(u,(h-size)/2,2,size);
+  }
+  c.fillStyle = "#ffffff"; c.fillRect(clamp(x,0,w-2),0,2,h);
+  drawTerrain(sample);
+}
+let pending = false, dirty = false;
+function requestTick(force = false) {
+  dirty ||= force;
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(now => {
+    pending = false;
+    if (dirty || now-lastTick >= (animation.matches ? 200 : 45)) {
+      lastTick = now; dirty = false; refresh();
+    }
+    if (playing) requestTick();
+  });
+}
+function init() {
+  if (!source) throw Error("Open the listening file generated from your recording.");
+  for (const key of tracks) makeTrack(key);
+  for (const key of ["original", ...tracks, "studio"]) {
+    if (key === "studio" && (speakers.length || !source[key])) {
+      $('[data-mode=studio]').hidden = $("#save-studio").hidden = true;
+    } else audio[key] = readWave(key,source[key]);
+  }
+  $("#info").textContent = "Estimated tracks · "+rate/1000+" kHz mono · WAV";
+  $("#duration").textContent = clock(length/rate);
+  $("#play").onclick = toggle;
+  $("#back").onclick = () => seek(position()-5*rate);
+  $("#seek").max = length;
+  $("#seek").oninput = e => seek(Number(e.target.value));
+  $("#boost").onchange = () => select(mode);
+  $("#unity").onclick = () => {
+    solo = null;
+    for (const key of tracks) faders[key] = {mute:false,db:0};
+    select("mix");
+  };
+  document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => select(b.dataset.mode));
+  terrain.onpointermove = e => { pointer = {x:e.offsetX,y:e.offsetY}; keyboard = null; requestTick(true); };
+  terrain.onpointerleave = () => { pointer = null; requestTick(true); };
+  terrain.onblur = () => { keyboard = null; requestTick(true); };
+  document.addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const key = e.key.toLowerCase();
+    if (e.target === terrain && key.startsWith("arrow")) {
+      pointer = null; keyboard ||= {bin:16,layer:0};
+      keyboard.bin = clamp(keyboard.bin+(key==="arrowright")-(key==="arrowleft"),0,half);
+      keyboard.layer = clamp(keyboard.layer+(key==="arrowup")-(key==="arrowdown"),0,layers-1);
+      requestTick(true);
+    } else if (key === " " && !e.target.closest("button,a,input[type=checkbox]")) {
+      if (!e.repeat) toggle();
+    } else if (key === "a" || key === "b" || (key === "c" && audio.studio)) {
+      select(({a:"original",b:"mix",c:"studio"})[key]);
+    } else if ((key === "arrowleft" || key === "arrowright") && (e.target === $("#seek") || !e.target.matches("input"))) {
+      seek(position()+(key === "arrowright" ? rate : -rate));
+    } else return;
+    e.preventDefault();
+  });
+  select(mode); resize();
+  new ResizeObserver(resize).observe(terrain);
+}
+try { init(); } catch (error) {
+  $("#message").textContent = error.message;
+  document.querySelectorAll("button,input").forEach(el => el.disabled = true);
+}
+</script>
+</body>
+</html>

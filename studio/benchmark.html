@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speaker separation · Listening test</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --fg: var(--foreground, CanvasText);
+  --soft: var(--muted-foreground, color-mix(in srgb, var(--fg) 70%, transparent));
+  --rule: var(--border, color-mix(in srgb, var(--fg) 18%, transparent));
+  --wash: var(--secondary, color-mix(in srgb, var(--fg) 7%, transparent));
+  --pos: var(--chart-2, light-dark(#057969, #68d7bb));
+  --neg: var(--destructive, light-dark(#bb3d31, #fa8d79));
+  --select: var(--primary, CanvasText); --on: var(--primary-foreground, Canvas);
+  --round: var(--radius, 10px);
+  font: 13px/1.35 var(--font-sans, "Avenir Next", system-ui, sans-serif);
+  color: var(--fg); font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+main { max-width: 820px; margin: auto }
+button, input, summary { cursor: pointer; touch-action: manipulation }
+button { font: inherit; font-variant-numeric: tabular-nums; color: inherit; background: none;
+  border: 0; padding: 0; border-radius: calc(var(--round)*.65) }
+button:not(:disabled):hover { background-color: var(--wash) }
+button:disabled { color: var(--soft); cursor: default }
+button:focus-visible, summary:focus-visible, a:focus-visible, .scrub:focus-within {
+  outline: 2px solid var(--ring, Highlight); outline-offset: 1px;
+}
+#totals { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 18px; row-gap: 2px; padding-bottom: 9px }
+#totals strong { font-size: 16px; letter-spacing: -.45px; margin-right: 4px }
+.columns { display: grid; width: 100%; padding: 0 7px; align-items: center;
+  grid-template-columns: minmax(0, 1.45fr) 64px minmax(0, 2fr) 55px; gap: 10px; text-align: left }
+.head { height: 25px; font-size: 11.5px; color: var(--soft); border-block: 1px solid var(--rule) }
+.head span:last-child, .score { text-align: right }
+.head span:nth-child(2), .count { text-align: center }
+#cases button { height: 26px; font-size: 12.5px }
+#cases button[aria-pressed=true] { background-color: var(--wash); font-weight: 650; box-shadow: inset 3px 0 var(--select) }
+#cases button.pivot { border-top: 1px solid var(--rule); border-top-left-radius: 0; border-top-right-radius: 0 }
+.case-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.index { display: inline-block; color: var(--soft); min-width: 2.1em; font-size: 11px }
+.miss { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--neg) }
+.bar { position: relative; height: 100%; display: flex; align-items: center }
+.bar:before { content: ""; position: absolute; left: var(--zero); height: 100%; border-left: 1px solid var(--rule) }
+.bar i { position: absolute; height: 9px; border-radius: 2px; background-color: var(--pos) }
+.bar .down { background-color: var(--neg) }
+.bar .absent { inset: auto 0; height: 1px; border-top: 1px dashed var(--soft); background-color: transparent }
+.score { font-weight: 600 }
+#listen { border-top: 1px solid var(--rule); padding: 8px 0 }
+h2 { font-size: 14px; font-weight: 650; letter-spacing: -.2px; margin: 0 0 4px }
+.transport { display: flex; align-items: center; gap: 10px; min-height: 38px; margin-bottom: 2px }
+#play { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50% }
+#play:not(:disabled), .source[aria-pressed=true] { color: var(--on); background-color: var(--select) }
+#play:hover:not(:disabled), .source[aria-pressed=true]:hover { opacity: .85 }
+#play svg { width: 18px; height: 18px; fill: currentColor }
+#play[aria-label=Play] .pause, #play[aria-label=Pause] .start { display: none }
+.scrub { flex: 1; position: relative; height: 32px; min-width: 0 }
+canvas, input { width: 100%; height: 100%; position: absolute; inset: 0; margin: 0 }
+input { opacity: 0 }
+.scrub:after { content: ""; width: 2px; background: var(--fg); position: absolute;
+  top: 0; bottom: 0; left: min(var(--cursor, 0%), calc(100% - 2px)); pointer-events: none }
+#time { font-size: 12px; white-space: nowrap; color: var(--soft) }
+#voices { display: grid; gap: 4px }
+#assist { font-size: 12px; margin: 4px 0 8px; color: var(--soft) }
+#assist:empty { display: none }
+.extra { font-size: 12px; color: var(--soft); display: flex; justify-content: space-between; align-items: center }
+.extra button { min-width: 110px; color: var(--fg) }
+#hint { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; margin-block: 6px; color: var(--soft) }
+#hint:empty { display: none }
+#hint button { border: 1px solid var(--rule); color:var(--fg); padding: 2px 8px }
+.voice { display: grid; grid-template-columns: minmax(62px,1fr) 78px minmax(90px, .55fr) minmax(78px,.55fr);
+  align-items: center; gap: 8px; font-size: 12.5px }
+.voice .score { padding-right: 8px; white-space: nowrap }
+.source { font-size: 12px; font-weight: 550; border: 1px solid var(--rule); height: 28px; padding: 0 6px }
+#mix { min-width: 70px }
+#status { font-size: 12px; margin-block: 6px }
+#status:empty { display: none }
+details { font-size: 12px; color: var(--soft); border-top: 1px solid var(--rule) }
+summary { min-height: 29px; line-height: 29px; font-weight: 550 }
+details p { max-width: 74ch; margin: 2px 0 8px }
+table { border-collapse: collapse; width: 100%; color: var(--fg); font-size: 12px; margin-bottom: 8px }
+td,th { text-align: right; height: 23px }
+td:first-child,th:first-child { text-align: left }
+th { font-weight: 550 }
+a { color: inherit; text-underline-offset: 2px }
+#credits h3 { margin: 10px 0 2px; color: var(--fg); font-size: inherit }
+ol { margin: 0 0 6px; padding-left: 24px; overflow-wrap: anywhere }
+li { padding-block: 2px }
+@media(max-width: 510px) {
+  #totals { column-gap: 10px; font-size: 11.5px }
+  #totals strong { font-size: 14px; margin-right: 2px }
+  .columns { padding: 0 5px; grid-template-columns: minmax(0, 1.4fr) 39px minmax(0, 1fr) 41px; gap: 5px }
+  #cases button { font-size: 11.5px }
+  .head { font-size: 11px }
+  .index { min-width: 1.7em; font-size: 10px }
+  .wide { display: none }
+  .voice { grid-template-columns: 1fr 66px 86px 66px; gap: 4px; font-size: 12px }
+  .voice .score { padding-right: 2px }
+  .transport { gap: 7px }
+  #mix { min-width: 53px }
+  #time,table { font-size: 11px }
+}
+</style>
+</head>
+<body>
+<main>
+  <div id="totals"></div>
+  <section aria-label="Mean improvement in SI-SDR during overlapping speech, in decibels">
+    <div class="columns head">
+      <span>Mix</span><span title="Speakers found / expected">Found</span>
+      <span>Mean gain<span class="wide"> during overlap</span></span><span>dB</span>
+    </div>
+    <div id="cases"></div>
+  </section>
+  <div id="hint"></div>
+  <section id="listen" aria-labelledby="title">
+    <h2 id="title" aria-live="polite"></h2>
+    <div class="transport">
+      <button id="play" aria-label="Play">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="start" d="M6 3v18l15-9z"/><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/>
+        </svg>
+      </button>
+      <div class="scrub">
+        <canvas aria-hidden="true"></canvas>
+        <input id="seek" aria-label="Excerpt position" type="range" min="0" max="1" step="0.01" value="0">
+      </div>
+      <span id="time"></span>
+      <button class="source" id="mix">Mix</button>
+    </div>
+    <div id="assist"></div>
+    <div id="voices"></div>
+    <div role="alert" id="status"></div>
+  </section>
+  <details>
+    <summary>How to read the scores</summary>
+    <p>Gain compares each separated voice with the mix using SI-SDR. Positive means closer to the clean voice. Each row averages all expected voices while they overlap. Found shows the detected count over the expected count.</p>
+    <p>One track assignment applies to the full mix. A missing track scores −60 dB before subtracting the mix score. An incomplete mean is marked n/a. Playback uses a short overlap excerpt.</p>
+    <table>
+      <caption id="caption"></caption>
+      <thead><tr><th>Voice</th><th>Track</th><th>Overlap</th><th>Full</th><th>Trio</th><th>Leak</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p>Full and trio show gain in dB over the entire mix and when all three speak. Leak measures solo speech energy on other output tracks relative to the clean voice, in dB. Lower leakage is better.</p>
+  </details>
+  <details>
+    <summary>40C3 recordings and credits</summary>
+    <p>The talks were recorded after the models were frozen. Excerpts were edited, mixed and separated under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Credits follow voice order.</p>
+    <div id="credits"></div>
+  </details>
+</main>
+<script>
+"use strict";
+const report = __REPORT__;
+const credits = __CREDITS__;
+const diagnostic = globalThis.withReferences || {};
+const $ = selector => document.querySelector(selector);
+function add(parent, tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  parent.appendChild(el);
+  return el;
+}
+function format(value) {
+  if (!Number.isFinite(value)) return "n/a";
+  if (value === 0) return "0.0";
+  return (value > 0 ? "+" : "−") + (Math.abs(value) < .05 ? "<0.1" : Math.abs(value).toFixed(1));
+}
+const voices = item => Array.from({length:item.expected}, (_,i) => item.tracks[i] || {});
+const all = report.flatMap(voices);
+function metric(text, label) {
+  const box = add($("#totals"),"span");
+  add(box,"strong",text); box.append(" "+label);
+}
+metric(all.filter(t => t.gain > 0).length+"/"+all.length, "voices improved");
+metric(report.filter(d => d.expected === d.found).length+"/"+report.length,"counts correct");
+const gains = all.map(t => t.gain).filter(Number.isFinite).sort((a,b) => a-b);
+if (gains.length === all.length && gains.length) {
+  const i = Math.floor(gains.length/2);
+  metric(format((gains[i]+gains[gains.length-1-i])/2)+" dB","median gain");
+}
+const missing = all.filter(t => !t.output).length;
+if (missing) metric(missing, missing === 1 ? "voice missed" : "voices missed");
+const means = report.map(item => {
+  const scores = voices(item).map(t => t.gain);
+  return scores.every(Number.isFinite) ? scores.reduce((a,b) => a+b, 0)/item.expected : null;
+});
+const low = Math.min(0, ...means), high = Math.max(0, ...means), span = high-low || 1;
+const scaled = n => 100*(n-low)/span;
+$("#cases").style.setProperty("--zero", scaled(0)+"%");
+let startCredit = 0;
+report.forEach((item,i) => {
+  const mean = means[i], heading = item.id+"  "+item.title, count = item.found+"/"+item.expected;
+  const button = add($("#cases"),"button", undefined, "columns");
+  if (i && report[i-1].expected !== item.expected) button.classList.add("pivot");
+  button.title = heading+" · "+count+" voices · "+format(mean)+" dB";
+  button.setAttribute("aria-label",button.title);
+  const name = add(button,"span",undefined,"case-name");
+  add(name,"span",item.id,"index"); name.append(item.title);
+  add(button,"span",count,"count"+(item.found === item.expected ? "" : " miss"));
+  const bar = add(button,"span",undefined,"bar"); bar.setAttribute("aria-hidden","true");
+  const fill = add(bar,"i");
+  if (mean === null) fill.className = "absent";
+  else {
+    if (mean < 0) fill.className = "down";
+    fill.style.left = scaled(Math.min(mean,0))+"%";
+    fill.style.width = Math.abs(mean)*100/span+"%";
+  }
+  add(button,"span",format(mean),"score");
+  button.onclick = () => selectCase(i);
+  if (diagnostic[item.id]) {
+    if (!$("#hint").childElementCount) add($("#hint"),"span","Try separate voice samples");
+    add($("#hint"),"button",item.id+" · "+item.expected+" voices").onclick = button.onclick;
+  }
+  add($("#credits"),"h3",heading);
+  const list = add($("#credits"),"ol");
+  for (const [title,author,url] of credits.slice(startCredit,startCredit+item.expected)) {
+    const li = add(list,"li");
+    if (/^https?:\/\//i.test(url)) {
+      const link = add(li,"a",title);
+      link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+    } else li.append(title);
+    li.append(" · "+author);
+  }
+  startCredit += item.expected;
+});
+
+// Read a single case at a time. All of its sources share one Web Audio clock.
+function decode(base64) {
+  const raw = atob(base64), bytes = new Uint8Array(raw.length);
+  for (let i=0; i<raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const view = new DataView(bytes.buffer);
+  let rate;
+  for (let i=12; i+8<=raw.length;) {
+    const id = raw.slice(i,i+4), size = view.getUint32(i+4,true);
+    i += 8;
+    if (i+size > raw.length) break;
+    if (id === "fmt " && size >= 16 && view.getUint16(i,true) === 1 &&
+        view.getUint16(i+2,true) === 1 && view.getUint16(i+14,true) === 16)
+      rate = view.getUint32(i+4,true);
+    if (id === "data" && rate && size && !(size%2)) {
+      const samples = new Float32Array(size/2);
+      for (let j=0; j<samples.length; j++) samples[j] = view.getInt16(i+j*2,true)/32768;
+      return {rate,samples};
+    }
+    i += size + size%2;
+  }
+  throw Error("Expected a mono PCM16 WAV.");
+}
+let context, selected, currentCase, started, frame;
+let clips = {}, nodes = [], offset = 0, duration = 0;
+const seek = $("#seek"), play = $("#play"), canvas = $("canvas");
+function waveform() {
+  const w = canvas.clientWidth, h = canvas.clientHeight, scale = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = w*scale; canvas.height = h*scale;
+  if (!clips[selected]) return;
+  const samples = clips[selected].samples, c = canvas.getContext("2d");
+  c.scale(scale,scale); c.fillStyle = getComputedStyle($("#time")).color;
+  const peaks = new Float32Array(Math.floor(w/3));
+  let max = .001;
+  for (let i=0; i<peaks.length; i++) {
+    const end = Math.floor((i+1)*samples.length/peaks.length);
+    for (let j=Math.floor(i*samples.length/peaks.length); j<end; j++)
+      peaks[i] = Math.max(peaks[i],Math.abs(samples[j]));
+    max = Math.max(max,peaks[i]);
+  }
+  peaks.forEach((v,i) => {
+    const size = Math.max(1.5,(h-3)*Math.sqrt(v/max));
+    c.fillRect(i*3,(h-size)/2,2,size);
+  });
+}
+function choose(key) {
+  selected = key;
+  document.querySelectorAll(".source").forEach(b => b.setAttribute("aria-pressed",!!selected && b.dataset.key === key));
+  for (const n of nodes) n.gain.gain.setTargetAtTime(n.key === key ? 1 : 0,context.currentTime,.003);
+  waveform();
+}
+function bind(button,key,label) {
+  button.dataset.key = key;
+  button.setAttribute("aria-label",label);
+  button.disabled = !clips[key];
+  button.onclick = () => choose(key);
+}
+function selectCase(index) {
+  if (currentCase === index) return;
+  stop(); currentCase = index;
+  const item = report[index];
+  Array.from($("#cases").children).forEach((button,i) => button.setAttribute("aria-pressed", i === index));
+  $("#title").textContent = item.id+"  "+item.title;
+  $("#caption").textContent = item.title+" · "+item.seconds.toFixed(1)+" s";
+  $("#voices").replaceChildren(); $("tbody").replaceChildren(); $("#status").textContent = "";
+  clips = {}; offset = 0; duration = 0;
+  const guided = diagnostic[item.id];
+  const audio = {...item.audio,...guided?.audio};
+  $("#assist").textContent = guided ? "Automatic detection found no solo voice. With a separate 4 s sample per person, the gains below are excluded from the chart." : "";
+  for (const key of Object.keys(audio)) {
+    try {
+      const clip = decode(audio[key]), seconds = clip.samples.length/clip.rate;
+      if (duration && seconds !== duration) throw Error("Excerpt lengths differ.");
+      clips[key] = clip; duration = seconds;
+    } catch (error) { $("#status").textContent = error.message; }
+  }
+  bind($("#mix"),"mix","Play the mixture at this position");
+  voices(item).forEach((t,i) => {
+    const number = i+1, label = "Voice "+number;
+    const assisted = guided?.tracks[i];
+    const key = assisted ? "with"+assisted.output : "out"+t.output;
+    const gain = assisted ? assisted.gain : t.gain;
+    const row = add($("#voices"),"div",undefined,"voice");
+    add(row,"span",label);
+    add(row,"span",format(gain)+(Number.isFinite(gain) ? " dB" : ""),"score");
+    const separated = add(row,"button", assisted ? "With sample" : !t.output ? "No track" : clips[key] ? "Separated" : "No audio","source");
+    bind(separated,key,label+", "+separated.textContent);
+    const clean = add(row,"button","Clean","source");
+    bind(clean,"ref"+number,label+", clean recording");
+    const detail = add($("tbody"),"tr");
+    for (const value of [number,t.output || "None",(t.ms/1000).toFixed(2)+" s",format(t.whole),format(t.triple),format(t.leak)])
+      add(detail,"td",value);
+  });
+  for (let i = 1; i <= item.found; i++) {
+    if (item.tracks.some(t => t.output === i)) continue;
+    const row = add($("#voices"),"div",undefined,"extra");
+    add(row,"span","Unmatched output");
+    bind(add(row,"button","Track "+i,"source"),"out"+i,"Extra output track "+i);
+  }
+  play.disabled = seek.disabled = !duration;
+  if (!duration) $("#status").textContent ||= "No audio excerpt for this mix.";
+  seek.max = duration;
+  choose("mix"); update();
+}
+function position() {
+  return nodes.length ? Math.min(duration,offset+Math.max(0,context.currentTime-started)) : offset;
+}
+function update() {
+  const now = position();
+  seek.value = now;
+  $(".scrub").style.setProperty("--cursor", (duration ? 100*now/duration : 0)+"%");
+  const label = now.toFixed(1)+" / "+duration.toFixed(1)+" s";
+  $("#time").textContent = label;
+  seek.setAttribute("aria-valuetext",label);
+  if (nodes.length) frame = requestAnimationFrame(update);
+}
+function stop() {
+  cancelAnimationFrame(frame);
+  for (const n of nodes) {
+    n.source.onended = null; n.source.stop(); n.source.disconnect(); n.gain.disconnect();
+  }
+  nodes = []; play.setAttribute("aria-label","Play");
+}
+function start() {
+  const index = currentCase;
+  function failed() {
+    if (index !== currentCase) return;
+    stop(); update(); $("#status").textContent = "Playback blocked. Open the file in a browser.";
+  }
+  try {
+    context ||= new AudioContext();
+    context.resume().catch(failed);
+    for (const [key,clip] of Object.entries(clips)) {
+      if (!clip.buffer) {
+        clip.buffer = context.createBuffer(1,clip.samples.length,clip.rate);
+        clip.buffer.copyToChannel(clip.samples,0);
+      }
+      const source = context.createBufferSource(), gain = context.createGain();
+      source.buffer = clip.buffer; gain.gain.value = key === selected ? 1 : 0;
+      source.connect(gain); gain.connect(context.destination);
+      nodes.push({source,gain,key});
+    }
+    started = context.currentTime+.008;
+    nodes[0].source.onended = () => { stop(); offset = duration; update(); };
+    for (const n of nodes) n.source.start(started,offset);
+    play.setAttribute("aria-label","Pause"); update();
+  } catch { failed(); }
+}
+play.onclick = () => {
+  if (nodes.length) { offset = position(); stop(); update(); }
+  else { if (offset >= duration) offset = 0; start(); }
+};
+seek.oninput = () => {
+  const resume = nodes.length > 0;
+  stop(); offset = Number(seek.value);
+  if (resume && offset < duration) start(); else update();
+};
+selectCase(0);
+new ResizeObserver(waveform).observe(canvas);
+</script>
+</body>
+</html>

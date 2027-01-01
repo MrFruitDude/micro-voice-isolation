@@ -1,0 +1,801 @@
+{
+  "cases": [
+    {
+      "elapsed_ms": 20723,
+      "excerpt_ms": 8200,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "01",
+      "mix_sha256": "6e2f9ede024cfe7b839ac8e62936ae27fdcc2be624f2cf950473abd26f861b4c",
+      "mode": "auto",
+      "outputs_sha256": [
+        "d2dce776c18a82fd53ba79790c2c563bf5bd822ddce369e82385e1fdd004568c",
+        "c814844ccac1e11f65d503c79184d36499c8afaf3dc6c1eb06e34b82814efc2a"
+      ],
+      "reconstructed": 243520,
+      "rejected": false,
+      "remainder_sha256": "71eaa472bad1b07215150e8bb3152bebb1e6206101fcd4ac68a3207d330ead0b",
+      "seconds": 15.22,
+      "source_ids": [
+        "3277",
+        "3460"
+      ],
+      "title": "Equal levels",
+      "tracks": [
+        {
+          "gain": 19.54784319469364,
+          "leak": -43.29641186196463,
+          "mix_db": -0.31284745283108606,
+          "ms": 4180,
+          "output": 1,
+          "overlap_db": 19.234995741862555,
+          "retention_db": -0.005883797624570676,
+          "triple": null,
+          "whole": 22.091479102953056,
+          "whole_db": 22.075278883826304
+        },
+        {
+          "gain": 18.89816730221789,
+          "leak": -41.34112595499125,
+          "mix_db": 0.2359038463458063,
+          "ms": 4180,
+          "output": 2,
+          "overlap_db": 19.134071148563695,
+          "retention_db": -0.010250824126492896,
+          "triple": null,
+          "whole": 21.540060447888,
+          "whole_db": 21.523851776524413
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 11663,
+      "excerpt_ms": 4600,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "02",
+      "mix_sha256": "cde4d7ac0920ff9d56707dff057a203985cef30f8ef20f4100dc9f082c8d02f4",
+      "mode": "auto",
+      "outputs_sha256": [
+        "690826ff12f5bbbceac6425931d258cf8b934a1ecdeb634ac5ad48b5c26e72f5",
+        "6223b7aa94fe00bd3fcc1539b8248471d9718b2b9700962c525ff48af54e5ed1"
+      ],
+      "reconstructed": 224000,
+      "rejected": false,
+      "remainder_sha256": "78897aec659aad77df189cf884bbc466b3f921b633ce61701f25059b43f30a7c",
+      "seconds": 14.0,
+      "source_ids": [
+        "3936",
+        "3769"
+      ],
+      "title": "Staggered turns",
+      "tracks": [
+        {
+          "gain": 17.572971625609124,
+          "leak": -42.76481699855512,
+          "mix_db": 0.3099248930882119,
+          "ms": 4260,
+          "output": 1,
+          "overlap_db": 17.882896518697336,
+          "retention_db": -0.01938901553265951,
+          "triple": null,
+          "whole": 20.37928875719293,
+          "whole_db": 20.02463525189652
+        },
+        {
+          "gain": 18.884742066601408,
+          "leak": -60.0,
+          "mix_db": -0.05015014393597639,
+          "ms": 4260,
+          "output": 2,
+          "overlap_db": 18.83459192266543,
+          "retention_db": 0.0002457377638581062,
+          "triple": null,
+          "whole": 21.290259269586258,
+          "whole_db": 21.775103947606233
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 22725,
+      "excerpt_ms": 7350,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "03",
+      "mix_sha256": "1fc62e1473337255f7d75d8e9e077b8904f286f10b5ff353a707f4b5913bb01e",
+      "mode": "auto",
+      "outputs_sha256": [
+        "29efedde0837eaf86466a7e25fda41f081469140b97604e7ad0029fa7cc0700d",
+        "ce3e64b18276073d0eb2995573fea872fa6d8e9fecdb1540d5953f22b5d01ebe"
+      ],
+      "reconstructed": 235200,
+      "rejected": false,
+      "remainder_sha256": "42551fcc077c8ff83ee958cf576e18f0787089eb75c5a05657ea1817ec626dd3",
+      "seconds": 14.7,
+      "source_ids": [
+        "2714",
+        "2824"
+      ],
+      "title": "Quiet voice",
+      "tracks": [
+        {
+          "gain": 5.436583820625639,
+          "leak": -60.0,
+          "mix_db": 12.204482395827789,
+          "ms": 7120,
+          "output": 1,
+          "overlap_db": 17.641066216453428,
+          "retention_db": -0.05042258577004538,
+          "triple": null,
+          "whole": 4.195315301480907,
+          "whole_db": 16.19938942851085
+        },
+        {
+          "gain": 23.89029826937743,
+          "leak": -3.98083788322403,
+          "mix_db": -12.106783645442638,
+          "ms": 7120,
+          "output": 2,
+          "overlap_db": 11.78351462393479,
+          "retention_db": -2.249363493543644,
+          "triple": null,
+          "whole": 18.643252634473917,
+          "whole_db": 6.70749866427065
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 16468,
+      "excerpt_ms": 8200,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "04",
+      "mix_sha256": "d398389b03e6a013c057c50fdf8b574d8abd03dc2c80795321af60a831fd8c09",
+      "mode": "auto",
+      "outputs_sha256": [
+        "9fdc1e3d15e47786dae2eeb92e54e175997c0d64d159cfc38c0fe5d2dd07c1ff",
+        "fd2469b2d6766b721ef6a9d41e18f3d109647002e63fd7597b835e52ff08403b"
+      ],
+      "reconstructed": 239520,
+      "rejected": false,
+      "remainder_sha256": "525be665ac4649d5a1c0adfc681b8ecc0e8fd78ea3fa367cf7b8920c5748a0e5",
+      "seconds": 14.97,
+      "source_ids": [
+        "3688",
+        "2691"
+      ],
+      "title": "Noise + echoes",
+      "tracks": [
+        {
+          "gain": 11.629373728291688,
+          "leak": -37.374922386374664,
+          "mix_db": 0.3002367840804432,
+          "ms": 4140,
+          "output": 2,
+          "overlap_db": 11.92961051237213,
+          "retention_db": -0.13366001360532342,
+          "triple": null,
+          "whole": 12.89996345707388,
+          "whole_db": 12.544587861806942
+        },
+        {
+          "gain": 13.03058006441218,
+          "leak": -39.21580260869511,
+          "mix_db": -0.9379610249914396,
+          "ms": 4140,
+          "output": 1,
+          "overlap_db": 12.09261903942074,
+          "retention_db": 0.08513894693261945,
+          "triple": null,
+          "whole": 13.743153099256343,
+          "whole_db": 13.412321427414069
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 17534,
+      "excerpt_ms": 3300,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "05",
+      "mix_sha256": "6cc17f64aa6f2623a1376fb9f6ba99bd6308bf410aadd61f89a5e6abe2d4523a",
+      "mode": "auto",
+      "outputs_sha256": [
+        "1a979914164412f7e4adfc2ab6605987e6debb86e24d9d723f448943ad2cd439",
+        "8983f5249b43aae4409960d1b45e8475e81bb4f564bd8495d1d337322e4c252b"
+      ],
+      "reconstructed": 220160,
+      "rejected": false,
+      "remainder_sha256": "649c3424558e20dd97f2944ed1eccc71b5ec2b2927ec637b87104fe0b37dbd9e",
+      "seconds": 13.76,
+      "source_ids": [
+        "3145",
+        "3534"
+      ],
+      "title": "Short turns",
+      "tracks": [
+        {
+          "gain": 16.2654468050308,
+          "leak": -43.30353797110299,
+          "mix_db": -0.672210335257347,
+          "ms": 5580,
+          "output": 1,
+          "overlap_db": 15.593236469773451,
+          "retention_db": -0.034263430246306015,
+          "triple": null,
+          "whole": 16.886052456922517,
+          "whole_db": 16.950058033578006
+        },
+        {
+          "gain": 16.462326625326096,
+          "leak": -48.11549587141855,
+          "mix_db": 0.8548040405750825,
+          "ms": 5580,
+          "output": 2,
+          "overlap_db": 17.31713066590118,
+          "retention_db": -0.009367119598675455,
+          "triple": null,
+          "whole": 18.192736645317467,
+          "whole_db": 18.256714756963756
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 15921,
+      "excerpt_ms": 3100,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "06",
+      "mix_sha256": "6d5ac7d09309c1fd1c1dab9329a717fded08c4d673f02e63bce8b846150759cf",
+      "mode": "auto",
+      "outputs_sha256": [
+        "41de7aaad78894c39205eb163a4fb2607e2dc859f7ae5f27a6abe58b0deaed0b",
+        "90af4c55c88b5723d989e6dcae920d2ae0dc9bcf9f938848b04a6d493ec24b05"
+      ],
+      "reconstructed": 177600,
+      "rejected": false,
+      "remainder_sha256": "743b6ab1702e99564f05890452661b2a75b0c9289b75a0d11a3d2d26df7ec42e",
+      "seconds": 11.1,
+      "source_ids": [
+        "2843",
+        "3505"
+      ],
+      "title": "No solo turns",
+      "tracks": [
+        {
+          "gain": 15.770930846640445,
+          "leak": -33.84071611860459,
+          "mix_db": -0.6465548392748843,
+          "ms": 7560,
+          "output": 1,
+          "overlap_db": 15.12437600736556,
+          "retention_db": -0.12124443810850997,
+          "triple": null,
+          "whole": 15.090608640544854,
+          "whole_db": 15.144248500609647
+        },
+        {
+          "gain": 17.39081243409699,
+          "leak": -55.351203589397954,
+          "mix_db": 0.7701072147115617,
+          "ms": 7560,
+          "output": 2,
+          "overlap_db": 18.16091964880855,
+          "retention_db": 0.022435639307064957,
+          "triple": null,
+          "whole": 18.216958012220694,
+          "whole_db": 18.27059757855179
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 50168,
+      "excerpt_ms": 11800,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "07",
+      "mix_sha256": "2f02638ad45e3730342c9bf0240c79ce8ab946156aed4829813a41e4ae9d1421",
+      "mode": "auto",
+      "outputs_sha256": [
+        "5dcf94a398eee126cf04745543c2b63c60bba9155b3abdcdb52bef81fc751501",
+        "e4a4cb181eb366278f666b07773057d742db75bf7602fe9023cb0fb0dab1ba6d",
+        "caecf02fb7c8468be44dbf07ef7f4cfdf233582cbc5bed74551ddf5d249b7fa6"
+      ],
+      "reconstructed": 307840,
+      "rejected": false,
+      "remainder_sha256": "459aab38be388754ef1cb90318fb04b67cc7706d2a739d68d8fba2a0c5db7f49",
+      "seconds": 19.24,
+      "source_ids": [
+        "3507",
+        "3410",
+        "3915"
+      ],
+      "title": "Equal levels",
+      "tracks": [
+        {
+          "gain": 17.38798384764157,
+          "leak": -49.18510912328392,
+          "mix_db": -1.151561674421643,
+          "ms": 5960,
+          "output": 1,
+          "overlap_db": 16.23642217321993,
+          "retention_db": 0.001142939636458066,
+          "triple": 17.396403421147948,
+          "whole": 20.728708627264837,
+          "whole_db": 17.669337748091586
+        },
+        {
+          "gain": 19.65435020825845,
+          "leak": -45.17721598606701,
+          "mix_db": -2.318691262846368,
+          "ms": 6360,
+          "output": 2,
+          "overlap_db": 17.33565894541208,
+          "retention_db": 0.013232041973644927,
+          "triple": 19.549078755923382,
+          "whole": 22.35962543096698,
+          "whole_db": 19.478864365259025
+        },
+        {
+          "gain": 17.60527180833461,
+          "leak": -60.0,
+          "mix_db": -4.469342952591164,
+          "ms": 5400,
+          "output": 3,
+          "overlap_db": 13.135928855743446,
+          "retention_db": -0.07038531891031054,
+          "triple": 17.75555163160832,
+          "whole": 19.16480916537283,
+          "whole_db": 16.010734961366207
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 45416,
+      "excerpt_ms": 5850,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "08",
+      "mix_sha256": "ba19c1ccd3fa629c4def5a59284f38324e46458d878b1829c59e6931135a09db",
+      "mode": "auto",
+      "outputs_sha256": [
+        "52d9b052bf572c391d931716c6d2ab196fc639bdf9856a361a3e8abfb6c33bee",
+        "4d1c1517d20776bc98a8a09d9d5013d48744ac79bf870bf1a5a27ae68770ade5",
+        "cdcf44df08cb2063df01567ef13016c1690ceac8c9f803142229169bf53502cc"
+      ],
+      "reconstructed": 308800,
+      "rejected": false,
+      "remainder_sha256": "4710761cddb172ced29a364fe053b9b5a7b480b9b2ec4d8fb57ec5f1ad99bebe",
+      "seconds": 19.3,
+      "source_ids": [
+        "3192",
+        "3133",
+        "3612"
+      ],
+      "title": "Staggered turns",
+      "tracks": [
+        {
+          "gain": 19.465614481040998,
+          "leak": -60.0,
+          "mix_db": -3.2768130178485997,
+          "ms": 4080,
+          "output": 1,
+          "overlap_db": 16.188801463192398,
+          "retention_db": -0.002664879834878306,
+          "triple": 20.202967106229373,
+          "whole": 23.06369099924121,
+          "whole_db": 19.74056386047699
+        },
+        {
+          "gain": 5.5215341088772725,
+          "leak": -11.87282638630622,
+          "mix_db": -0.3673278860150573,
+          "ms": 4800,
+          "output": 3,
+          "overlap_db": 5.154206222862215,
+          "retention_db": -0.5691670901290079,
+          "triple": 14.898451381234082,
+          "whole": 9.609712210466702,
+          "whole_db": 6.835050008108677
+        },
+        {
+          "gain": 16.644979586120623,
+          "leak": -47.90383853194908,
+          "mix_db": -2.610062930426338,
+          "ms": 3360,
+          "output": 2,
+          "overlap_db": 14.034916655694285,
+          "retention_db": -0.017946908659845086,
+          "triple": 18.459776713336637,
+          "whole": 11.002431634494133,
+          "whole_db": 7.9909573000866
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 59500,
+      "excerpt_ms": 10550,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "09",
+      "mix_sha256": "b890e91f298fc7c8d1b503748dbb1001062f5adabc8d4c2657bcbbb9152331b7",
+      "mode": "auto",
+      "outputs_sha256": [
+        "c8531fd162e7d0d97ee23ad5a86ed8a953651a94a40ee51a5402415d38c8a2cd",
+        "584cdb895139274036d85935a83ae23b13211747eeed6a3ac08f0fb52ef2e75d",
+        "749990239406cdf8a0d747aa8e432ba2988a0bd9591495893819f41691203be7"
+      ],
+      "reconstructed": 291200,
+      "rejected": false,
+      "remainder_sha256": "2d32a4ad9bc06cb09dfd4cf6efd55141a01fbeec2c9653b64d441908c10ebfb1",
+      "seconds": 18.2,
+      "source_ids": [
+        "2965",
+        "2821",
+        "3793"
+      ],
+      "title": "Quiet voice",
+      "tracks": [
+        {
+          "gain": 17.8456721335303,
+          "leak": -49.38599447808948,
+          "mix_db": -0.601015097974333,
+          "ms": 5780,
+          "output": 1,
+          "overlap_db": 17.244657035555967,
+          "retention_db": 0.0003869128577969638,
+          "triple": 18.93413256178961,
+          "whole": 20.05764878766236,
+          "whole_db": 19.790939988250912
+        },
+        {
+          "gain": 15.473523724982535,
+          "leak": -32.477000928590265,
+          "mix_db": 0.656005594638458,
+          "ms": 6960,
+          "output": 2,
+          "overlap_db": 16.129529319620993,
+          "retention_db": -0.03594119171682949,
+          "triple": 16.376668205439444,
+          "whole": 17.525064683667686,
+          "whole_db": 17.222119674281174
+        },
+        {
+          "gain": 22.70855030042015,
+          "leak": -60.0,
+          "mix_db": -12.49488473030505,
+          "ms": 4960,
+          "output": 3,
+          "overlap_db": 10.2136655701151,
+          "retention_db": -0.1006172920730806,
+          "triple": 22.983435046753396,
+          "whole": 25.988510458221512,
+          "whole_db": 11.217976875941018
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 62543,
+      "excerpt_ms": 11700,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "10",
+      "mix_sha256": "8f941c30543bc2ed33588c62bbae846d345d9d1300b7b52fab9c011421b8ef4e",
+      "mode": "auto",
+      "outputs_sha256": [
+        "b6c613352b8b8efd3c2d3695863cf12f85867fed254b69b63a7d9a101cb393c3",
+        "2fb3e7886a77dec9d32fc3385ebe86c73f7fef8befc8cf55ffdcffbb130e1890",
+        "52c6b5741ef4a7ea59a8d5b7e4a55c94f595acb3fca7e47c0840223c898d6647"
+      ],
+      "reconstructed": 303840,
+      "rejected": false,
+      "remainder_sha256": "fc14aa197e910e0f7a5eba510570d53e7d4717bf9b0f9d108be7463b66700254",
+      "seconds": 18.99,
+      "source_ids": [
+        "3767",
+        "2858",
+        "3179"
+      ],
+      "title": "Noise + echoes",
+      "tracks": [
+        {
+          "gain": 11.157978057717704,
+          "leak": -51.03751363093046,
+          "mix_db": -1.8050506866230993,
+          "ms": 5780,
+          "output": 3,
+          "overlap_db": 9.352927371094605,
+          "retention_db": 0.08039089430175882,
+          "triple": 11.327943701134416,
+          "whole": 13.603996701046226,
+          "whole_db": 10.475308922654635
+        },
+        {
+          "gain": 11.68765949465719,
+          "leak": -23.340381671927,
+          "mix_db": -3.3104829721443174,
+          "ms": 6460,
+          "output": 2,
+          "overlap_db": 8.377176522512872,
+          "retention_db": -0.0930296406578126,
+          "triple": 11.912287954609013,
+          "whole": 12.106549831586387,
+          "whole_db": 8.879137557756255
+        },
+        {
+          "gain": 11.830971612751533,
+          "leak": -13.604080445759369,
+          "mix_db": -2.8196483230279767,
+          "ms": 5140,
+          "output": 1,
+          "overlap_db": 9.011323289723556,
+          "retention_db": -0.49876918179597163,
+          "triple": 12.166689258392442,
+          "whole": 12.889246715262288,
+          "whole_db": 9.64170220719952
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 93236,
+      "excerpt_ms": 4650,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "11",
+      "mix_sha256": "9caeba82dc2c643d7bc7fa078246b37b1d12ac78af576156b04c5e550ddc6242",
+      "mode": "auto",
+      "outputs_sha256": [
+        "0abc5018105d37392ca8ff758845fd4fcf982dce12018406b7cf59168c5338de",
+        "73122bde9c9586fab56847cd52378cc5d175670164adee03b6094a9257bca260",
+        "641b44cca78d7708c056020fcce5444f5e06f219678f5215b1f1b6d9e5466057"
+      ],
+      "reconstructed": 261120,
+      "rejected": false,
+      "remainder_sha256": "047b3ac1532ce8ee6804b80a71a2e5d35f2f2ab69852eb2972ae009b32157743",
+      "seconds": 16.32,
+      "source_ids": [
+        "3652",
+        "3140",
+        "2619"
+      ],
+      "title": "Short turns",
+      "tracks": [
+        {
+          "gain": 13.619996709324706,
+          "leak": -47.30622570322426,
+          "mix_db": -2.930532625557614,
+          "ms": 5100,
+          "output": 1,
+          "overlap_db": 10.689464083767092,
+          "retention_db": -0.008512490659515249,
+          "triple": 12.91959770293974,
+          "whole": 16.02033333252184,
+          "whole_db": 13.04490713779278
+        },
+        {
+          "gain": 13.330088791589274,
+          "leak": -40.48354642088435,
+          "mix_db": -2.1231435010135247,
+          "ms": 6180,
+          "output": 2,
+          "overlap_db": 11.20694529057575,
+          "retention_db": -0.03127818477739522,
+          "triple": 12.496405716353149,
+          "whole": 15.21557064278069,
+          "whole_db": 12.149336558297716
+        },
+        {
+          "gain": 19.52279798519688,
+          "leak": -37.22584660385397,
+          "mix_db": -2.1656282467683923,
+          "ms": 5320,
+          "output": 3,
+          "overlap_db": 17.35716973842849,
+          "retention_db": -0.08799724167166481,
+          "triple": 19.991830340788198,
+          "whole": 21.442584332228506,
+          "whole_db": 18.251843499192
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 47839,
+      "excerpt_ms": 3100,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "12",
+      "mix_sha256": "3b0b2de4e6556ef3dca57eb60bdc464d37c12985d30eddd20ef8d91f9e528b93",
+      "mode": "auto",
+      "outputs_sha256": [
+        "b7207a24395b13ad97fc00e028b3e8f199a6e388e9add7f4c0cc6957d06cdafe",
+        "c05199b9e876083ebe7ff10e7947d6b8fccde4247ed9d33f586ae51d282316e8",
+        "5b5a99db108442be7caffd91d447885e514041de21c5321767586295ba398268"
+      ],
+      "reconstructed": 177600,
+      "rejected": false,
+      "remainder_sha256": "68751041ca9f1c3d3a1f3f26729d9358ac8c48808d9ebc7b8841b80c6728482a",
+      "seconds": 11.1,
+      "source_ids": [
+        "2782",
+        "2707",
+        "2667"
+      ],
+      "title": "No solo turns",
+      "tracks": [
+        {
+          "gain": 15.302177760091634,
+          "leak": -16.474960875931995,
+          "mix_db": -2.265466526472604,
+          "ms": 8460,
+          "output": 1,
+          "overlap_db": 13.03671123361903,
+          "retention_db": -0.3028548274231458,
+          "triple": 15.742345145563002,
+          "whole": 16.242109075589095,
+          "whole_db": 12.974790239942216
+        },
+        {
+          "gain": 17.58097696079392,
+          "leak": -41.47269009377138,
+          "mix_db": -2.628240072085351,
+          "ms": 8860,
+          "output": 3,
+          "overlap_db": 14.952736888708568,
+          "retention_db": -0.1149953181253706,
+          "triple": 18.15245198360676,
+          "whole": 17.979874619833538,
+          "whole_db": 14.914956483688226
+        },
+        {
+          "gain": 16.2956860563125,
+          "leak": -12.013821989348926,
+          "mix_db": -2.136996415379567,
+          "ms": 8540,
+          "output": 2,
+          "overlap_db": 14.158689640932934,
+          "retention_db": -1.9848355451923547,
+          "triple": 16.243381747085902,
+          "whole": 16.50473051782666,
+          "whole_db": 13.678045623786161
+        }
+      ]
+    }
+  ],
+  "enrolled": [
+    {
+      "elapsed_ms": 12973,
+      "expected": 2,
+      "extra_db": -60.0,
+      "found": 2,
+      "id": "06",
+      "mode": "enrolled",
+      "outputs_sha256": [
+        "41de7aaad78894c39205eb163a4fb2607e2dc859f7ae5f27a6abe58b0deaed0b",
+        "90af4c55c88b5723d989e6dcae920d2ae0dc9bcf9f938848b04a6d493ec24b05"
+      ],
+      "reconstructed": 177600,
+      "rejected": false,
+      "remainder_sha256": "743b6ab1702e99564f05890452661b2a75b0c9289b75a0d11a3d2d26df7ec42e",
+      "tracks": [
+        {
+          "gain": 15.770930846640445,
+          "leak": -33.84071611860459,
+          "mix_db": -0.6465548392748843,
+          "ms": 7560,
+          "output": 1,
+          "overlap_db": 15.12437600736556,
+          "retention_db": -0.12124443810850997,
+          "triple": null,
+          "whole": 15.090608640544854,
+          "whole_db": 15.144248500609647
+        },
+        {
+          "gain": 17.39081243409699,
+          "leak": -55.351203589397954,
+          "mix_db": 0.7701072147115617,
+          "ms": 7560,
+          "output": 2,
+          "overlap_db": 18.16091964880855,
+          "retention_db": 0.022435639307064957,
+          "triple": null,
+          "whole": 18.216958012220694,
+          "whole_db": 18.27059757855179
+        }
+      ]
+    },
+    {
+      "elapsed_ms": 38255,
+      "expected": 3,
+      "extra_db": -60.0,
+      "found": 3,
+      "id": "12",
+      "mode": "enrolled",
+      "outputs_sha256": [
+        "0b48a46e956d3dd49cafbcce659bc16dc845242a190118ace2791510cf3adff2",
+        "643f232dd1cb0680b5982562320a419da7083b91ea002f6b16647135bfaae288",
+        "a6fe3ca08d7fffaec611ce7b601940af5f939e690881dc02044d62efcacd9fed"
+      ],
+      "reconstructed": 177600,
+      "rejected": false,
+      "remainder_sha256": "0235f5362d831798e366a6f1502022e0626bb416d3e4e18bec55cf433680004c",
+      "tracks": [
+        {
+          "gain": 15.497747970162886,
+          "leak": -16.484573543711246,
+          "mix_db": -2.265466526472604,
+          "ms": 8460,
+          "output": 1,
+          "overlap_db": 13.232281443690281,
+          "retention_db": -0.32099532134628583,
+          "triple": 15.850038734058506,
+          "whole": 16.42914701134528,
+          "whole_db": 13.1618281756984
+        },
+        {
+          "gain": 17.766649307798826,
+          "leak": -40.938961581728435,
+          "mix_db": -2.628240072085349,
+          "ms": 8860,
+          "output": 2,
+          "overlap_db": 15.138409235713477,
+          "retention_db": -0.10529196598973001,
+          "triple": 18.266263968010527,
+          "whole": 18.161519760405334,
+          "whole_db": 15.09660162426002
+        },
+        {
+          "gain": 16.287644612159955,
+          "leak": -12.013821989348926,
+          "mix_db": -2.136996415379567,
+          "ms": 8540,
+          "output": 3,
+          "overlap_db": 14.150648196780388,
+          "retention_db": -1.9848355451923547,
+          "triple": 16.251602495516597,
+          "whole": 16.500600059626365,
+          "whole_db": 13.673915165585868
+        }
+      ]
+    }
+  ],
+  "lock": {
+    "binary_sha256": "efde8d4b05a5987ac6cfe24fa02e121fd04110ded676d4c2517e5cf65bf76d13",
+    "models_sha256": "b33a424461708eced59e0e9843b70755972c33875eea46f3750d3a0fed73413b",
+    "protocol_sha256": "0e63e3bf1ce39f7f26acba75d46d0beea0b54422f9344d6cb56fd52427d1f14e",
+    "runner_sha256": "874b3d8c555fd87a5a44f61c11d103e3e5dc1967f163b28a33c68b75ea8073cf",
+    "runtime_sha256": "fa585fabbea65b823b9a8f7e27d46aee3989d1be7e36b528203d3a1fd613aae7"
+  },
+  "overall": {
+    "cases": 12,
+    "count_correct": 12,
+    "improved": 30,
+    "median_gain": 16.55365310572336,
+    "voices": 30
+  },
+  "pairs": {
+    "cases": 6,
+    "count_correct": 6,
+    "improved": 12,
+    "median_gain": 16.926569529711543,
+    "voices": 12
+  },
+  "trios": {
+    "cases": 6,
+    "count_correct": 6,
+    "improved": 18,
+    "median_gain": 16.470332821216562,
+    "voices": 18
+  }
+}

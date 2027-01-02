@@ -47,12 +47,12 @@ pub fn audio_worker_loop(
             continue
         }
 
-        // Spawn low-latency ffplay PCM sink
+        // Spawn low-latency ffplay PCM sink (FFmpeg 8 uses `-ch_layout mono`, not `-ac 1`)
         let cmd = std.sys.command(ffplay_bin)
         cmd.args = [
             "-f", "s16le",
             "-ar", "${sr}",
-            "-ac", "1",
+            "-ch_layout", "mono",
             "-nodisp",
             "-autoexit",
             "-fflags", "nobuffer",

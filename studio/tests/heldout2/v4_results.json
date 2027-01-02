@@ -1,0 +1,162 @@
+{
+  "voices_improved": "30/30",
+  "exact_counts": "12/12",
+  "median_gain_db": 17.34,
+  "pairs_median_db": 16.93,
+  "trios_median_db": 17.48,
+  "total_runtime_s": 414.0,
+  "rtf": 2.215,
+  "pcm_mismatches": 0,
+  "cases": [
+    {
+      "case": "01",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        19.53,
+        18.9
+      ],
+      "elapsed_s": 19.6,
+      "rss_mb": 674.3,
+      "pcm_err": 0
+    },
+    {
+      "case": "02",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        17.58,
+        18.87
+      ],
+      "elapsed_s": 9.71,
+      "rss_mb": 686.4,
+      "pcm_err": 0
+    },
+    {
+      "case": "03",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        5.52,
+        23.9
+      ],
+      "elapsed_s": 23.28,
+      "rss_mb": 689.3,
+      "pcm_err": 0
+    },
+    {
+      "case": "04",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        11.6,
+        13.02
+      ],
+      "elapsed_s": 11.78,
+      "rss_mb": 694.6,
+      "pcm_err": 0
+    },
+    {
+      "case": "05",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        16.29,
+        16.47
+      ],
+      "elapsed_s": 17.32,
+      "rss_mb": 667.0,
+      "pcm_err": 0
+    },
+    {
+      "case": "06",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        15.83,
+        17.4
+      ],
+      "elapsed_s": 15.3,
+      "rss_mb": 692.3,
+      "pcm_err": 0
+    },
+    {
+      "case": "07",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        17.29,
+        19.61,
+        17.66
+      ],
+      "elapsed_s": 43.64,
+      "rss_mb": 695.6,
+      "pcm_err": 0
+    },
+    {
+      "case": "08",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        19.47,
+        4.97,
+        16.73
+      ],
+      "elapsed_s": 42.05,
+      "rss_mb": 739.4,
+      "pcm_err": 0
+    },
+    {
+      "case": "09",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        17.84,
+        15.51,
+        22.77
+      ],
+      "elapsed_s": 51.79,
+      "rss_mb": 698.5,
+      "pcm_err": 0
+    },
+    {
+      "case": "10",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        11.02,
+        11.79,
+        11.63
+      ],
+      "elapsed_s": 57.98,
+      "rss_mb": 703.6,
+      "pcm_err": 0
+    },
+    {
+      "case": "11",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        20.98,
+        19.81,
+        19.42
+      ],
+      "elapsed_s": 80.01,
+      "rss_mb": 683.2,
+      "pcm_err": 0
+    },
+    {
+      "case": "12",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        15.51,
+        17.81,
+        16.28
+      ],
+      "elapsed_s": 41.6,
+      "rss_mb": 792.5,
+      "pcm_err": 0
+    }
+  ]
+}

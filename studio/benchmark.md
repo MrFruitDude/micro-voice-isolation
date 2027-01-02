@@ -2,24 +2,26 @@
 
 The automatic test runs the normal Studio command on a mono mix. It receives no speaker count, timing labels or voice samples. Each source appears in exactly one mix. Switching between the mixture, original sources and estimated tracks in the listening page lets you hear the same 3.5 seconds in sync.
 
-## Micro Studio v3 results (holdout-01 & sealed holdout-02)
+## Micro Studio v4 results (95 MB compact INT8 bundle — holdout-01 & sealed holdout-02)
 
-Using the exact same five pinned ONNX model files (all published on or before 22 December 2026) and upgrading the Rust discovery, unmixing, and diarization engine to v3:
+Micro Studio v4 adds zero-dependency pure-Rust PLDA/VBx diarization (`src/vbx.rs`), surgical overlap-only stem routing, multi-threaded ONNX CPU sessions, and automatic support for the **95 MB** compact INT8 model bundle ([`v4-models.sha256`](v4-models.sha256), `3.4×` smaller than the `327 MB` FP32 stack):
 
 - **60 / 60 voices improved** during overlapping speech across both `holdout-01` and the strictly unseen all-English **`holdout-02`** benchmark.
 - **24 / 24 exact speaker counts** in automatic mode — including all four simultaneous-start zero-solo mixes (`06` and `12` in both sets) with zero manual references.
-- **0 / 5,980,800 PCM reconstruction mismatches** across every automatic mix.
+- **`+17.34 dB` median overlap SI-SDR gain on sealed unseen `holdout-02`** (up from `+16.55 dB` in v3 and `+8.58 dB` in baseline v1) while running **20% faster than v3** and **42% faster than v2** with **`0` PCM reconstruction mismatches**.
 
-| Benchmark (100% automatic) | Version | Voices improved | Median overlap SI-SDR gain | Exact counts | Auto runtime (M4 Max) |
+| Benchmark (100% automatic) | Version (Model Size) | Voices improved | Median overlap SI-SDR gain | Exact counts | Auto runtime (M4 Max) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| **`holdout-01`** (30 voices, 12 mixes, EN+DE) | Baseline v1 | 22 / 30 | +11.54 dB | 6 / 12 | 218.7 s *(2 rej, 2 1-spk)* |
-| **`holdout-01`** (regression) | v2 | 30 / 30 | +16.76 dB | 12 / 12 | 581.8 s |
-| **`holdout-01`** (regression) | **v3** | **30 / 30** | **+16.74 dB** | **12 / 12** | **503.2 s** (`-13.5%` vs v2) |
-| **`holdout-02`** (sealed unseen, 30 EN voices, 12 mixes) | Baseline v1 | 22 / 30 | +8.58 dB | 8 / 12 | — |
-| **`holdout-02`** (sealed unseen) | v2 | 30 / 30 | +16.93 dB | 11 / 12 | 715.4 s |
-| **`holdout-02`** (sealed unseen) | **v3** | **30 / 30** | **+16.55 dB** | **12 / 12** | **517.4 s** (`-27.7%` vs v2) |
+| **`holdout-01`** (30 voices, 12 mixes, EN+DE) | Baseline v1 (`327 MB`) | 22 / 30 | +11.54 dB | 6 / 12 | 218.7 s *(2 rej, 2 1-spk)* |
+| **`holdout-01`** (regression) | v2 (`327 MB`) | 30 / 30 | +16.76 dB | 12 / 12 | 581.8 s |
+| **`holdout-01`** (regression) | v3 (`327 MB`) | 30 / 30 | +16.74 dB | 12 / 12 | 503.2 s |
+| **`holdout-01`** (regression) | **v4 (`95 MB` INT8)** | **30 / 30** | **+16.75 dB** | **12 / 12** | **437.9 s** (`-13%` vs v3) |
+| **`holdout-02`** (sealed unseen, 30 EN voices) | Baseline v1 (`327 MB`) | 22 / 30 | +8.58 dB | 8 / 12 | — |
+| **`holdout-02`** (sealed unseen) | v2 (`327 MB`) | 30 / 30 | +16.93 dB | 11 / 12 | 715.4 s |
+| **`holdout-02`** (sealed unseen) | v3 (`327 MB`) | 30 / 30 | +16.55 dB | 12 / 12 | 517.4 s |
+| **`holdout-02`** (sealed unseen) | **v4 (`95 MB` INT8)** | **30 / 30** | **+17.34 dB** | **12 / 12** | **414.0 s** (`-20%` vs v3) |
 
-Full locked `holdout-02` protocol, strictly disjoint 40C3 talk manifest, and per-case JSONs live in [`tests/heldout2/`](tests/heldout2/protocol.md) ([baseline](tests/heldout2/baseline_results.json), [v2](tests/heldout2/v2_results.json), [v3](tests/heldout2/v3_results.json)). For diarization (`diarization.rttm`) and Whisper `cpWER` evaluations on `holdout-01`, ICSI `Bdb001`, AMI-SDM, and VoxConverse, see [diarization-benchmark.md](diarization-benchmark.md) and [common-benchmarks.md](common-benchmarks.md).
+Full locked `holdout-02` protocol, strictly disjoint 40C3 talk manifest, and per-case JSONs live in [`tests/heldout2/`](tests/heldout2/protocol.md) ([baseline](tests/heldout2/baseline_results.json), [v2](tests/heldout2/v2_results.json), [v3](tests/heldout2/v3_results.json), [v4](tests/heldout2/v4_results.json)). For diarization (`diarization.rttm`) and Whisper `cpWER` evaluations on `holdout-01`, ICSI `Bdb001`, AMI-SDM, and VoxConverse, see [diarization-benchmark.md](diarization-benchmark.md) and [common-benchmarks.md](common-benchmarks.md).
 
 ## First run (Baseline v1), 1 January 2027
 

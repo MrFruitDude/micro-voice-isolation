@@ -4,26 +4,25 @@ Offline Rust multi-speaker separation and diarization for mono 16 kHz recordings
 
 Given a single mono recording, Micro Studio discovers **1 to 16 speakers** automatically (even when everyone starts talking at once with zero solo turns), separates each person onto their own lossless-sum WAV track, writes a standard **`diarization.rttm`** timeline, and generates an interactive **listen.html** mixer.
 
-- **[Separate individual speakers (v3)](speakers.md)** — setup, CLI usage, architecture (`1–16` speakers, overlap-gated fast path, built-in `diarization.rttm`).
-- **[Held-out separation benchmarks](benchmark.md)** — `holdout-01` (`30/30` voices improved, `12/12` exact counts, `+16.74 dB` median overlap gain) and sealed unseen all-English [`holdout-02`](tests/heldout2/protocol.md) (`30/30` voices improved, `12/12` exact counts, `+16.55 dB` median overlap gain).
+- **[Separate individual speakers (v4)](speakers.md)** — setup (`95 MB` compact INT8 + PLDA/VBx bundle in [`v4-models.sha256`](v4-models.sha256), or original FP32), CLI usage, pure-Rust PLDA/VBx + surgical overlap-only separation.
+- **[Held-out separation benchmarks](benchmark.md)** — `holdout-01` (`30/30` voices improved, `12/12` exact counts, `+16.75 dB` median overlap gain) and sealed unseen all-English [`holdout-02`](tests/heldout2/protocol.md) (`30/30` voices improved, `12/12` exact counts, **`+17.34 dB`** median overlap gain).
 - **[Diarization & Whisper cpWER benchmarks](diarization-benchmark.md)** — real meetings (ICSI `Bdb001` + `pyannote_sample`) and overlapping speech with Whisper / WhisperX.
-- **[Standard corpora & cost-performance Pareto](common-benchmarks.md)** — AMI-SDM, VoxConverse, and `$/audio-hour` comparisons against Nemotron-3, DiariZen v2, pyannote, AssemblyAI, ElevenLabs Scribe v3, and Deepgram Nova-3.
+- **[Standard corpora & cost-performance Pareto](common-benchmarks.md)** — AMI-SDM, VoxConverse, head-to-head Nemotron-3 INT8, and `$/audio-hour` Pareto comparisons.
 
-## Headline results (v3)
+## Headline results (v4 — 95 MB compact INT8 bundle)
 
-![Micro Studio v3 vs WhisperX and Whisper bar chart](../assets/studio-bars.png)
+![Micro Studio v4 vs WhisperX and Whisper bar chart](../assets/studio-bars.png)
 
-![Micro Studio v3 scorecard](../assets/studio-scorecard.png)
+![Micro Studio v4 scorecard](../assets/studio-scorecard.png)
 
-| Benchmark | Micro Studio v3 (auto, CPU) | Baseline / Comparison |
+| Benchmark | Micro Studio v4 (`95 MB` INT8, CPU) | Baseline / Comparison |
 | --- | --- | --- |
-| **40C3 `holdout-01` (30 voices, 12 mixes)** | **30/30** improved · **12/12** exact counts · **+16.74 dB** median overlap SI-SDR | Baseline v1: 22/30 · 6/12 · +11.54 dB |
-| **40C3 sealed `holdout-02` (30 EN voices, 12 mixes)** | **30/30** improved · **12/12** exact counts · **+16.55 dB** median overlap SI-SDR | Baseline v1: 22/30 · 8/12 · +8.58 dB |
-| **40C3 `holdout-01` strict DER (`c=0`)** | **15.82%** (`0.60%` conf, `8.98%` `c=0.25`) | `raw_pyannote`: 37.06% · Baseline v1: 40.16% |
-| **40C3 Whisper `large-v3-turbo` cpWER (8 EN mixes)** | **11.38%** (**92.49%** overlap word recall) | WhisperX-style: 65.50% · Raw Whisper: 80.91% |
-| **Real meetings (ICSI `Bdb001` + sample) strict DER** | **17.13%** (`0.23%` speaker confusion) · **21.23%** ICSI cpWER | WhisperX-style ICSI cpWER: 43.51% · Raw Whisper: 92.40% |
-| **VoxConverse `test` (22 files) strict DER** | **12.06%** (`9.60%` `c=0.25`, `0.82×` RTF, `$0.012/hr` CPU) | Beats baseline v1 (13.38%) while outputting isolated WAV stems |
-| **AMI-SDM `test` (16 meetings, 45 s) strict DER** | **26.85%** (`23.01%` `c=0.25`, `$0.028/hr` CPU) | Beats Deepgram Nova-3 (29.0%, `$0.26/hr`) while outputting stems |
+| **40C3 `holdout-01` (30 voices, 12 mixes)** | **30/30** improved · **12/12** exact counts · **+16.75 dB** median overlap SI-SDR (`15.77%` DER) | v3 (`327 MB`): `+16.74 dB` (`503 s` → `438 s`) |
+| **40C3 sealed `holdout-02` (30 EN voices, 12 mixes)** | **30/30** improved · **12/12** exact counts · **+17.34 dB** median overlap SI-SDR (`414 s`) | v3 (`327 MB`): `+16.55 dB` (`517 s`) · v1: `+8.58 dB` |
+| **40C3 Whisper `large-v3-turbo` cpWER (8 EN mixes)** | **13.66%** (**91.48%** overlap word recall) | WhisperX-style: 65.50% · Raw Whisper: 80.91% |
+| **AMI-SDM `test` (16 meetings, 45 s) strict DER** | **18.73%** (`15.19%` `c=0.25`) · **`0.368×` RTF** · **`$0.0055/hr`** (`CX32`) | Beats Nemotron-3 INT8 (`25.16%` same clips, `$0.006/hr` GPU), community-1 (`19.9%`), Sortformer (`21.4%`), Nova-3 (`29.0%`) |
+| **VoxConverse `test` (22 files) strict DER** | **10.96%** (**5.84%** `≤6` spk) · **`0.143×` RTF** · **`$0.0021/hr`** (`CX32`) · **`190 MB` med RSS** | Beats community-1 (`11.2%`) at `1/124th` Nova-3's cost while outputting isolated WAV stems |
+| **Real meetings (ICSI `Bdb001` + sample) strict DER** | **18.29%** (`0.73×` RTF, `3.6×` faster than v3) · **28.61%** ICSI cpWER | WhisperX-style ICSI cpWER: 43.51% · Raw Whisper: 92.40% |
 
 ![Performance vs Cost Pareto frontier on AMI-SDM and VoxConverse](../assets/pareto-performance-cost.png)
 
@@ -85,4 +84,4 @@ The two closest-voice ONNX files total 3,089,502 bytes. Nearfield is copyright 2
 cargo test --release --locked
 ```
 
-Runs 42 tests covering FFT/overlap-add, silence-invariant WeSpeaker CMN, simultaneous cannot-link clustering, delayed echo rejection, optimal partial bipartite assignment, 3-source alignment, interior crossfading, cross-stem RTTM diarization, and the `holdout-01` & `holdout-02` protocol/scorer invariants.
+Runs 44 tests covering FFT/overlap-add, pure-Rust Cholesky/Jacobi PLDA/VBx clustering, silence-invariant WeSpeaker CMN, simultaneous cannot-link clustering, delayed echo rejection, optimal partial bipartite assignment, 3-source alignment, interior crossfading, cross-stem RTTM diarization, and the `holdout-01` & `holdout-02` protocol/scorer invariants.

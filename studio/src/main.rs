@@ -4,6 +4,7 @@ mod master;
 mod separate;
 mod speakers;
 mod unmix;
+mod vbx;
 
 use anyhow::{Context, Result, ensure};
 use base64::{engine::general_purpose::STANDARD, write::EncoderWriter};

@@ -234,10 +234,11 @@ Another recognizer will give other numbers.
 
 For offline listening, diarization, and separating **1 to 16 overlapping speakers** into individual lossless-sum WAV tracks on CPU, see **[studio/](studio/README.md)**. It leaves the streaming Micro assembly filter and weights untouched.
 
-- **60 / 60** overlapping voices improved and **24 / 24** exact automatic speaker counts across `holdout-01` (`+16.74 dB` median overlap SI-SDR gain) and sealed unseen all-English `holdout-02` (`+16.55 dB`), including simultaneous-start mixes with zero solo turns.
-- **11.38% cpWER** (**92.49%** overlap word recall) with Whisper `large-v3-turbo` on overlapping speech vs **65.50%** for WhisperX-style mono transcription, and built-in **`diarization.rttm`** output (**12.06%** strict DER on VoxConverse at `$0.012/audio-hr` CPU).
+- **95 MB total INT8 model bundle** (`8.2 MB` active on non-overlapping audio; smaller than NVIDIA Nemotron-3 INT8 alone, while outputting isolated WAV stems with `0` PCM mismatches).
+- **60 / 60** overlapping voices improved and **24 / 24** exact automatic speaker counts across `holdout-01` (`+16.75 dB` median overlap SI-SDR gain) and sealed unseen all-English `holdout-02` (`+17.34 dB`), including simultaneous-start mixes with zero solo turns.
+- **Pareto-frontier CPU diarization:** **18.73%** strict DER on `AMI-SDM test` at **`0.37× RTF`** (`$0.0055/audio-hr` CPU — beating `Nemotron-3 INT8` `25.16%` measured head-to-head on the exact same 16 test clips, `pyannote community-1` `19.9%`, `Sortformer v2.1` `21.4%`, `AssemblyAI` `25.0%`, `Scribe v3` `26.7%`, and `Deepgram Nova-3` `29.0%`) and **10.96%** on `VoxConverse test` (**5.84%** on `≤6` speakers) at **`0.14× RTF`** (`$0.0021/audio-hr`).
 
-[![Micro Studio v3 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
+[![Micro Studio v4 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
 
 ## Changes and releases
 

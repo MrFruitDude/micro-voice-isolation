@@ -1,12 +1,31 @@
 # Micro Studio Standard-Corpus Diarization & Cost-Performance Benchmark (`AMI-SDM` & `VoxConverse`)
 
-**Executive Summary (Baseline → Micro Studio v3).** We evaluated **Micro Studio v3** (`SHA-256: efde8d4b05a5987ac6cfe24fa02e121fd04110ded676d4c2517e5cf65bf76d13`) against the frozen baseline `micro-studio` (`SHA-256: b54dd32ac89957ac5e7446a4a5022d98ad5fe748214568a6471fd6c7f0e7f4e4`) on the **exact same 38 clips totaling 1,490.0 s (24.83 min)** across two standard open corpora from HuggingFace (`diarizers-community/ami` config `sdm` split `test`, and `diarizers-community/voxconverse` split `test`), scored with `pyannote.metrics 4.3.0` under the strict **`collar=0.0 s, skip_overlap=False`** protocol. **v3** introduces built-in cross-stem arbitrated neural-VAD diarization (`diarization.rttm`), `MAX_SPEAKERS=16`, far-field adaptive discovery, and overlap-gated fast paths:
+## Micro Studio v4 Headline (`95 MB` INT8 + Pure-Rust PLDA/VBx + Surgical Overlap Separation)
+
+**Micro Studio v4** (`SHA-256: 11fff08dede23f0cfaacaf706f479d86aa569782c47066b3eeb76f07a146323d`, `95 MB` compact INT8 model bundle verified in [`v4-models.sha256`](v4-models.sha256)) was evaluated on the **exact same 38 test clips** (`16` AMI-SDM test meetings + `22` VoxConverse test files) alongside **NVIDIA Nemotron-3-Diarization INT8 (`101 MB`, no stems)** head-to-head on the exact same clips:
+
+| Corpus / Slice | System (Model Size) | Stems? | Exact Spk | Strict DER (`c=0`) | Miss | FA | Conf | DER (`c=0.25`) | RTF (CPU) | `CX32` (`$/hr`) | Med RSS |
+| --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **AMI-SDM `test` (`n=16`)** | **Micro Studio v4 (`95 MB`)** | **Yes (`0` err)** | 6/16 | **18.73%** | **9.2%** | 3.3% | 6.3% | **15.19%** | **0.368×** | **$0.0055** | 704 MB |
+| **AMI-SDM `test` (`n=16`)** | `Nemotron-3 INT8` *(same 16 clips)* | No | 12/16 | 25.16% | 21.5% | 2.5% | 1.2% | 22.81% | 0.003× | $0.006 *(GPU)* | — |
+| **AMI-SDM `test` (`n=16`)** | Micro Studio v3 (`327 MB`) | Yes | 7/16 | 26.85% | 13.0% | 6.7% | 7.2% | 23.01% | 1.864× | $0.0280 | 865 MB |
+| **VoxConverse `test` All (`n=22`)** | **Micro Studio v4 (`95 MB`)** | **Yes (`0` err)** | 13/22 | **10.96%** | 2.9% | 3.4% | 4.6% | **7.94%** | **0.143×** | **$0.0021** | **190 MB** |
+| **VoxConverse `test` `≤6` (`n=11`)** | **Micro Studio v4 (`95 MB`)** | **Yes (`0` err)** | **10/11** | **5.84%** | 1.3% | 4.4% | **0.1%** | **3.78%** | **0.068×** | **$0.0010** | **183 MB** |
+| **VoxConverse `test` All (`n=22`)** | `Nemotron-3 INT8` *(same 22 clips)* | No | 21/22 | 4.01% | 2.0% | 1.8% | 0.2% | 2.03% | 0.003× | $0.006 *(GPU)* | — |
+| **VoxConverse `test` All (`n=22`)** | Micro Studio v3 (`327 MB`) | Yes | 12/22 | 12.06% | 2.5% | 7.7% | 1.9% | 9.60% | 0.820× | $0.0123 | 855 MB |
+
+- **AMI-SDM `test`:** v4 cuts DER by **`8.12` points** (`26.85% → 18.73%`), runs **`5.1×` faster** (`1.864× → 0.368× RTF`, `$0.0055/hr` on Hetzner `CX32`), and beats `Nemotron-3 INT8` head-to-head on the exact same 16 clips (`18.73%` vs `25.16%`), `pyannote community-1` (`19.9%`), `Sortformer v2.1` (`21.4%`), `pyannote 3.1` (`22.7%`), `AssemblyAI 3.7` (`25.0%`), `ElevenLabs Scribe v3` (`26.7%`), and `Deepgram Nova-3` (`29.0%`).
+- **VoxConverse `test`:** v4 cuts DER to **`10.96%`** all-22 (**`5.84%`** on `≤6` speakers, `0.1%` confusion), runs **`5.7×` faster** (`0.820× → 0.143× RTF`, `$0.0021/hr` `CX32` — `124×` cheaper than Nova-3), and cuts median RAM **`4.5×`** (`855 MB → 190 MB`) by lazy-loading MossFormer2 only on overlap spans.
 
 ![Performance vs Cost Pareto frontier on AMI-SDM and VoxConverse](../assets/pareto-performance-cost.png)
 
 ![Competing diarization models on AMI-SDM and VoxConverse](../assets/competitors-bars.png)
 
 ![Competing diarization models scorecard](../assets/competitors-scorecard.png)
+
+---
+
+**Historical Baseline → v3 Details.** We evaluated **Micro Studio v3** (`SHA-256: efde8d4b05a5987ac6cfe24fa02e121fd04110ded676d4c2517e5cf65bf76d13`) against the frozen baseline `micro-studio` (`SHA-256: b54dd32ac89957ac5e7446a4a5022d98ad5fe748214568a6471fd6c7f0e7f4e4`) on the **exact same 38 clips totaling 1,490.0 s (24.83 min)** across two standard open corpora from HuggingFace (`diarizers-community/ami` config `sdm` split `test`, and `diarizers-community/voxconverse` split `test`), scored with `pyannote.metrics 4.3.0` under the strict **`collar=0.0 s, skip_overlap=False`** protocol. **v3** introduces built-in cross-stem arbitrated neural-VAD diarization (`diarization.rttm`), `MAX_SPEAKERS=16`, far-field adaptive discovery, and overlap-gated fast paths:
 
 - **AMI-SDM (`n=16` official test meetings, 45 s excerpts = 720.0 s):**
   - **v3 (`studio_v3_rttm`, built-in `diarization.rttm`):** **26.85% DER** (`Miss=13.01%`, `FA=6.66%`, `Conf=7.17%`), **47.65% JER** (down from `67.79%` baseline `studio_auto` and `57.76%` `studio_auto_nvad`), **`7/16` exact speaker counts** (up from `3/16`, matching `raw_pyannote_t050`), **`1.864× RTF`**, `914.8 MB` max RSS (`$0.028/audio-hr` on Hetzner `CX32`, `$0.242/audio-hr` on Hetzner `CCX23`).

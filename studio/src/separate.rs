@@ -3,7 +3,11 @@
 use anyhow::{Context, Result, ensure};
 use ort::{environment::Environment, session::Session, value::TensorRef};
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex32};
-use std::{f32::consts::PI, path::Path, sync::Arc};
+use std::{
+    f32::consts::PI,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 const N: usize = 512;
 const BINS: usize = N / 2 + 1;
@@ -11,14 +15,55 @@ const WIDTH: usize = BINS * 2;
 const LOOK: usize = 6; // Nearfield Best, 48 ms
 const BATCH: usize = 64;
 
-pub(crate) fn session(env: &Environment, file: &Path) -> ort::Result<Session> {
+pub(crate) fn resolve_model(models: &Path, preferred: &str, fallback: &str) -> PathBuf {
+    let pref = models.join(preferred);
+    if pref.is_file() {
+        pref
+    } else {
+        models.join(fallback)
+    }
+}
+
+pub(crate) fn default_threads() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4))
+}
+
+pub(crate) fn session_threaded(env: &Environment, file: &Path, threads: usize) -> ort::Result<Session> {
     Session::builder(env)?
         // On macOS the default policy auto-selects Core ML, whose Espresso
         // compiler rejects the slice bounds in the streaming graph.
         .with_auto_device(ort::session::builder::AutoDevicePolicy::PreferCPU)?
-        .with_intra_threads(1)?
+        .with_intra_threads(threads)?
         .with_inter_threads(1)?
         .commit_from_file(file)
+}
+
+pub(crate) fn session(env: &Environment, file: &Path) -> ort::Result<Session> {
+    session_threaded(env, file, default_threads())
+}
+
+/// Lightweight 523 KB GTCRN single-speaker speech extractor (160x smaller and
+/// ~10x faster than Scicom step.onnx for single-speaker auto mode).
+pub(crate) fn extract_speech_gtcrn(
+    env: &Environment,
+    models: &Path,
+    audio: &[f32],
+) -> Result<Vec<f32>> {
+    let mut speech =
+        session(env, &models.join("gtcrn_simple.onnx")).context("loading GTCRN")?;
+    let rms = (energy(audio) / audio.len().max(1) as f32).sqrt();
+    let gain = if rms > 1e-6 && rms < 0.05 {
+        (0.05 / rms).clamp(1.0, 16.0)
+    } else {
+        1.0
+    };
+    let mut out = background_speech(audio, &mut speech, gain)?;
+    if gain > 1.0 {
+        for s in &mut out {
+            *s /= gain;
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) fn runtime() -> Result<Environment> {

@@ -2,10 +2,11 @@
 //! for one target and joint separation for multiple targets.
 use crate::{
     RATE,
-    diarize::{self, MixTimeline},
+    diarize::{self, MixTimeline, STEP},
     discover::{self, Encoder, SpeakerProfile},
     quantize, read, save,
-    separate::{runtime, session},
+    separate::{extract_speech_gtcrn, resolve_model, runtime, session},
+    vbx::{self, Plda},
 };
 use anyhow::{Context, Result, ensure};
 use ort::{session::Session, value::TensorRef};
@@ -306,41 +307,122 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
     let env = runtime()?;
     let auto = refs.len() == 1 && refs[0] == Path::new("auto");
 
-    let (n, voices, mut detector, timeline) = if auto {
-        let discovered = discover::discover(&env, models, &audio)?;
-        let n = discovered.speakers.len();
-        ensure!(
-            (1..=MAX_SPEAKERS).contains(&n),
-            "expected 1 to 16 speakers"
-        );
-        let detector = discovered.detector;
-        let timeline = discovered.timeline;
-        let voices = if n == 1 {
-            let clip = discovered.speakers[0].clip.clone();
-            drop(discovered.encoder);
-            drop(discovered.moss);
-            drop(discovered.cache);
-            let mut encoder = session(&env, &models.join("enroll.onnx"))
-                .context("opening Scicom speaker encoder")?;
-            let vector = enroll(&mut encoder, &clip)?;
-            drop(encoder);
-            let mut step = session(&env, &models.join("step.onnx"))
-                .context("opening Scicom voice isolator")?;
-            let x = Spectrum::from_signal(&audio)?;
-            vec![extract(&mut step, &x, &vector)?.signal(original.len())?]
+    let (n, voices, mut detector, timeline, vbx_masks) = if auto {
+        let seg_path = resolve_model(models, "segmentation_int8.onnx", "segmentation.onnx");
+        if let Some(plda) = Plda::load(models)? {
+            let mut detector = session(&env, &seg_path).context("loading segmentation")?;
+            let mut encoder = Encoder::new(&env, models)?;
+            let vr = vbx::diarize(&mut detector, &mut encoder, &plda, &audio)?;
+            let timeline = MixTimeline::from_chunks(&audio, vr.chunks, vr.rec_gain, vr.rec_p90_rms);
+
+            // Use blind MossFormer2 discovery when raw-mix VBx lacks enough solo
+            // observations to estimate all speakers reliably (zero-solo starts,
+            // buried quiet/short-turn voices, or heavy overlap with scarce solo data).
+            let needs_blind = vr.speakers.is_empty()
+                || vr.solo_ratio < 0.25
+                || (vr.speakers.len() < 2 && vr.ovl_ratio >= 0.12)
+                || (vr.ovl_ratio >= 0.15 && vr.n_train < 24);
+
+            if !needs_blind {
+                let n = vr.speakers.len();
+                let voices = if n == 1 {
+                    drop(encoder);
+                    if models.join("gtcrn_simple.onnx").is_file() {
+                        vec![extract_speech_gtcrn(&env, models, &audio)?]
+                    } else {
+                        let mut sc_enc = session(&env, &models.join("enroll.onnx"))
+                            .context("opening Scicom speaker encoder")?;
+                        let vector = enroll(&mut sc_enc, &vr.speakers[0].clip)?;
+                        drop(sc_enc);
+                        let mut step = session(&env, &models.join("step.onnx"))
+                            .context("opening Scicom voice isolator")?;
+                        let x = Spectrum::from_signal(&audio)?;
+                        vec![extract(&mut step, &x, &vector)?.signal(original.len())?]
+                    }
+                } else {
+                    crate::unmix::separate_surgical_vbx(
+                        &env,
+                        models,
+                        &audio,
+                        &vr.speakers,
+                        &vr.frame_masks,
+                        &timeline,
+                        encoder,
+                    )?
+                };
+                (n, voices, detector, timeline, Some(vr.frame_masks))
+            } else {
+                let discovered = discover::discover_with_sessions(
+                    &env, models, &audio, detector, encoder, timeline,
+                )?;
+                let n = discovered.speakers.len();
+                ensure!((1..=MAX_SPEAKERS).contains(&n), "expected 1 to 16 speakers");
+                let detector = discovered.detector;
+                let timeline = discovered.timeline;
+                let voices = if n == 1 {
+                    let clip = discovered.speakers[0].clip.clone();
+                    drop(discovered.encoder);
+                    drop(discovered.moss);
+                    drop(discovered.cache);
+                    if models.join("gtcrn_simple.onnx").is_file() {
+                        vec![extract_speech_gtcrn(&env, models, &audio)?]
+                    } else {
+                        let mut sc_enc = session(&env, &models.join("enroll.onnx"))
+                            .context("opening Scicom speaker encoder")?;
+                        let vector = enroll(&mut sc_enc, &clip)?;
+                        drop(sc_enc);
+                        let mut step = session(&env, &models.join("step.onnx"))
+                            .context("opening Scicom voice isolator")?;
+                        let x = Spectrum::from_signal(&audio)?;
+                        vec![extract(&mut step, &x, &vector)?.signal(original.len())?]
+                    }
+                } else {
+                    crate::unmix::separate_profiles(
+                        &env,
+                        models,
+                        &audio,
+                        &discovered.speakers,
+                        Some(discovered.encoder),
+                        discovered.moss,
+                        &discovered.cache,
+                        &timeline,
+                    )?
+                };
+                (n, voices, detector, timeline, None)
+            }
         } else {
-            crate::unmix::separate_profiles(
-                &env,
-                models,
-                &audio,
-                &discovered.speakers,
-                Some(discovered.encoder),
-                discovered.moss,
-                &discovered.cache,
-                &timeline,
-            )?
-        };
-        (n, voices, detector, timeline)
+            let discovered = discover::discover(&env, models, &audio)?;
+            let n = discovered.speakers.len();
+            ensure!((1..=MAX_SPEAKERS).contains(&n), "expected 1 to 16 speakers");
+            let detector = discovered.detector;
+            let timeline = discovered.timeline;
+            let voices = if n == 1 {
+                let clip = discovered.speakers[0].clip.clone();
+                drop(discovered.encoder);
+                drop(discovered.moss);
+                drop(discovered.cache);
+                let mut encoder = session(&env, &models.join("enroll.onnx"))
+                    .context("opening Scicom speaker encoder")?;
+                let vector = enroll(&mut encoder, &clip)?;
+                drop(encoder);
+                let mut step = session(&env, &models.join("step.onnx"))
+                    .context("opening Scicom voice isolator")?;
+                let x = Spectrum::from_signal(&audio)?;
+                vec![extract(&mut step, &x, &vector)?.signal(original.len())?]
+            } else {
+                crate::unmix::separate_profiles(
+                    &env,
+                    models,
+                    &audio,
+                    &discovered.speakers,
+                    Some(discovered.encoder),
+                    discovered.moss,
+                    &discovered.cache,
+                    &timeline,
+                )?
+            };
+            (n, voices, detector, timeline, None)
+        }
     } else {
         let clips = refs
             .iter()
@@ -362,8 +444,8 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                 "silent speaker reference"
             );
         }
-        let mut detector =
-            session(&env, &models.join("segmentation.onnx")).context("loading segmentation")?;
+        let seg_path = resolve_model(models, "segmentation_int8.onnx", "segmentation.onnx");
+        let mut detector = session(&env, &seg_path).context("loading segmentation")?;
         let timeline = MixTimeline::analyze(&mut detector, &audio)?;
         let voices = if n == 1 {
             let mut encoder = session(&env, &models.join("enroll.onnx"))
@@ -397,12 +479,16 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                 &timeline,
             )?
         };
-        (n, voices, detector, timeline)
+        (n, voices, detector, timeline, None)
     };
 
     let tracks = mix_tracks(original, voices);
     save(out, &names(n), &tracks)?;
-    diarize::write_rttm(&mut detector, input, out, &audio, &timeline, &tracks[1..=n])?;
+    if let Some(masks) = vbx_masks {
+        diarize::write_rttm_masks(input, out, &masks, audio.len(), STEP)?;
+    } else {
+        diarize::write_rttm(&mut detector, input, out, &audio, &timeline, &tracks[1..=n])?;
+    }
     println!(
         "{n} speaker tracks and residual in {:.2} s",
         start.elapsed().as_secs_f32()

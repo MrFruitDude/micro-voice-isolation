@@ -144,26 +144,32 @@ fn chunk_starts(len: usize, step: usize) -> Vec<usize> {
     starts
 }
 
+pub(crate) fn recording_stats(audio: &[f32]) -> (f32, f32) {
+    let n_grid = audio.len().div_ceil(GRID_FRAME).max(1);
+    let frame_rms = frame_rms_grid(audio, n_grid);
+    let rec_p90_rms = percentile(&frame_rms, 0.90);
+    let rec_gain = compute_recording_gain(audio, rec_p90_rms);
+    (rec_gain, rec_p90_rms)
+}
+
 impl MixTimeline {
-    pub(crate) fn analyze(detector: &mut Session, audio: &[f32]) -> Result<Self> {
+    pub(crate) fn from_chunks(
+        audio: &[f32],
+        chunks: Vec<ChunkSeg>,
+        rec_gain: f32,
+        rec_p90_rms: f32,
+    ) -> Self {
         let len = audio.len();
         let n_grid = len.div_ceil(GRID_FRAME).max(1);
-        let frame_rms = frame_rms_grid(audio, n_grid);
-        let rec_p90_rms = percentile(&frame_rms, 0.90);
-        let rec_gain = compute_recording_gain(audio, rec_p90_rms);
-
         let mut sp_sum = vec![0.0f64; n_grid];
         let mut sl_sum = vec![0.0f64; n_grid];
         let mut ov_sum = vec![0.0f64; n_grid];
         let mut cnt = vec![0u32; n_grid];
-        let mut chunks = Vec::new();
 
-        for offset in chunk_starts(len, TIMELINE_STEP) {
-            let n = CHUNK.min(len - offset);
-            let probs = segment_probs_with_gain(detector, &audio[offset..offset + n], rec_gain)?;
-            for (i, row) in probs.iter().enumerate() {
-                let sample = offset + CENTER + i * STEP;
-                if sample >= offset + n {
+        for chunk in &chunks {
+            for (i, row) in chunk.probs.iter().enumerate() {
+                let sample = chunk.offset + CENTER + i * STEP;
+                if sample >= chunk.offset + chunk.len {
                     break;
                 }
                 let g = (sample / GRID_FRAME).min(n_grid - 1);
@@ -172,11 +178,6 @@ impl MixTimeline {
                 ov_sum[g] += f64::from(row[4] + row[5] + row[6]);
                 cnt[g] += 1;
             }
-            chunks.push(ChunkSeg {
-                offset,
-                len: n,
-                probs,
-            });
         }
 
         let mut p_speech = vec![0.0f32; n_grid];
@@ -194,7 +195,7 @@ impl MixTimeline {
         fill_uncovered_edges(&mut p_solo, &cnt);
         fill_uncovered_edges(&mut p_ovl, &cnt);
 
-        Ok(Self {
+        Self {
             len,
             p_speech,
             p_solo,
@@ -202,7 +203,23 @@ impl MixTimeline {
             chunks,
             rec_gain,
             rec_p90_rms,
-        })
+        }
+    }
+
+    pub(crate) fn analyze(detector: &mut Session, audio: &[f32]) -> Result<Self> {
+        let len = audio.len();
+        let (rec_gain, rec_p90_rms) = recording_stats(audio);
+        let mut chunks = Vec::new();
+        for offset in chunk_starts(len, TIMELINE_STEP) {
+            let n = CHUNK.min(len - offset);
+            let probs = segment_probs_with_gain(detector, &audio[offset..offset + n], rec_gain)?;
+            chunks.push(ChunkSeg {
+                offset,
+                len: n,
+                probs,
+            });
+        }
+        Ok(Self::from_chunks(audio, chunks, rec_gain, rec_p90_rms))
     }
 
     pub(crate) fn grid_range(&self, range: &Range<usize>) -> Range<usize> {
@@ -738,9 +755,14 @@ fn sanitize_file_id(input: &Path) -> String {
     }
 }
 
-pub(crate) fn format_rttm(file_id: &str, masks: &[Vec<bool>], total_samples: usize) -> String {
+pub(crate) fn format_rttm_step(
+    file_id: &str,
+    masks: &[Vec<bool>],
+    total_samples: usize,
+    frame_samples: usize,
+) -> String {
     let max_sec = total_samples as f64 / RATE as f64;
-    let frame_sec = GRID_FRAME as f64 / RATE as f64;
+    let frame_sec = frame_samples as f64 / RATE as f64;
     let mut segs: Vec<(f64, f64, usize)> = Vec::new();
     for (k, mask) in masks.iter().enumerate() {
         let mut start = None;
@@ -776,6 +798,24 @@ pub(crate) fn format_rttm(file_id: &str, masks: &[Vec<bool>], total_samples: usi
         );
     }
     out
+}
+
+pub(crate) fn format_rttm(file_id: &str, masks: &[Vec<bool>], total_samples: usize) -> String {
+    format_rttm_step(file_id, masks, total_samples, GRID_FRAME)
+}
+
+pub(crate) fn write_rttm_masks(
+    input: &Path,
+    out_dir: &Path,
+    masks: &[Vec<bool>],
+    total_samples: usize,
+    frame_samples: usize,
+) -> Result<()> {
+    let file_id = sanitize_file_id(input);
+    let rttm = format_rttm_step(&file_id, masks, total_samples, frame_samples);
+    fs::write(out_dir.join("diarization.rttm"), rttm)
+        .with_context(|| format!("writing {}", out_dir.join("diarization.rttm").display()))?;
+    Ok(())
 }
 
 pub(crate) fn write_rttm(

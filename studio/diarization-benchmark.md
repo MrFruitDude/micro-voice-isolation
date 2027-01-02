@@ -1,10 +1,12 @@
 # Micro Studio Diarization & ASR Benchmark (`holdout-01`, Real Meetings, Whisper/WhisperX & Wispr Flow)
 
-**Summary (Baseline → Micro Studio v3).** Micro Studio is a **source-separation-first** local Rust pipeline rather than a pure timestamp diarizer. **Micro Studio v3** (`SHA-256: efde8d4b05a5987ac6cfe24fa02e121fd04110ded676d4c2517e5cf65bf76d13`) eliminates the frozen baseline's strict `≥ 1.0 s` solo-turn bottleneck (`discover.rs`) and adds built-in cross-stem arbitrated neural-VAD diarization (`diarization.rttm`):
+**Summary (Baseline → v3 → Micro Studio v4 `95 MB` INT8).** Micro Studio is a **source-separation-first** local Rust pipeline rather than a pure timestamp diarizer. **Micro Studio v4** (`SHA-256: 11fff08dede23f0cfaacaf706f479d86aa569782c47066b3eeb76f07a146323d`, `95 MB` compact INT8 + pure-Rust PLDA/VBx bundle) preserves `12/12` exact counts (`15.77%` strict DER, `13.66%` Whisper cpWER, `91.48%` overlap recall) on `holdout-01` while running **`3.6×` faster** on real meetings (`0.729×` RTF, `18.29%` strict DER, `28.61%` ICSI cpWER vs `43.51%` WhisperX and `92.40%` Whisper) and `5.1–5.7×` faster on AMI-SDM/VoxConverse:
 
-![Micro Studio v3 vs WhisperX and Whisper](../assets/studio-bars.png)
+![Micro Studio v4 vs WhisperX and Whisper](../assets/studio-bars.png)
 
-![Micro Studio v3 scorecard](../assets/studio-scorecard.png)
+![Micro Studio v4 scorecard](../assets/studio-scorecard.png)
+
+**v3 (`327 MB` FP32) reference highlights:**
 
 - **`holdout-01` Diarization (all 12 mixes, 186.91 s):** Exact speaker counts jumped from **`6/12 → 12/12`** (solving simultaneous-start cases `06` and `12` in `auto` without enrollment!), and built-in strict DER (`collar=0.0s, skip_overlap=False`) dropped by **2.5×** from **`40.16%` (`41.80%` nVAD) → `15.82%`** (`Miss=9.88%`, `FA=5.34%`, `Conf=0.60%`; **`15.37%` JER**; **`8.98%`** at `c=0.25, ovl`), outperforming raw pyannote Community-1 ONNX (`37.06–38.48%` DER) by **`2.3×`**.
 - **Real Meetings (`pyannote_sample` + ICSI `Bdb001` 2×90 s, 210 s):** Built-in `diarization.rttm` achieved **`17.13%` strict DER** (`Miss=15.50%`, `FA=1.40%`, **`Conf=0.23%`**, **`14.50%` JER**), cutting built-in DER vs baseline `studio_auto` (`23.00%`) and beating `raw_pyannote_t050` (`22.74%`, `Conf=6.32%`), with `pyannote_sample` hitting **`4.27%` DER** (`0.03%` at `c=0.25`).

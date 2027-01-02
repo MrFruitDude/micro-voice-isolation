@@ -6,7 +6,7 @@
 use crate::{
     RATE,
     diarize::{self, CENTER, GRID_FRAME, MixTimeline, STEP, WindowKind},
-    separate::session,
+    separate::{resolve_model, session},
     speakers::MAX_SPEAKERS,
     unmix::{self, CachedWindow, dot},
 };
@@ -526,10 +526,25 @@ pub(crate) struct Encoder {
 
 impl Encoder {
     pub fn new(env: &Environment, models: &Path) -> Result<Self> {
+        let emb_path = resolve_model(models, "embedding_int8.onnx", "embedding.onnx");
         Ok(Self {
-            model: session(env, &models.join("embedding.onnx")).context("loading WeSpeaker")?,
+            model: session(env, &emb_path).context("loading WeSpeaker")?,
             filters: Filterbank::new(),
         })
+    }
+
+    pub fn voice_raw(&mut self, clip: &[f32]) -> Result<Vec<f32>> {
+        let x = self.filters.compute_spans(&[clip])?;
+        let outputs = self.model.run(ort::inputs![
+            "fbank" => TensorRef::from_array_view(([1, x.len() / BANDS, BANDS], &x[..]))?
+        ])?;
+        let embedding = outputs[0].try_extract_tensor::<f32>()?.1;
+        let norm = embedding.iter().map(|x| x * x).sum::<f32>().sqrt();
+        ensure!(
+            embedding.len() == 256 && norm.is_finite() && norm > 1e-8,
+            "unexpected speaker embedding"
+        );
+        Ok(embedding.to_vec())
     }
 
     pub fn voice(&mut self, clip: &[f32]) -> Result<Vec<f32>> {
@@ -1202,10 +1217,22 @@ fn covered_by_existing(range: &Range<usize>, frags: &[Fragment]) -> bool {
 }
 
 pub(crate) fn discover(env: &Environment, models: &Path, audio: &[f32]) -> Result<Discovered> {
-    let debug = std::env::var_os("STUDIO_DEBUG").is_some();
-    let mut detector =
-        session(env, &models.join("segmentation.onnx")).context("loading segmentation")?;
+    let seg_path = resolve_model(models, "segmentation_int8.onnx", "segmentation.onnx");
+    let mut detector = session(env, &seg_path).context("loading segmentation")?;
     let timeline = MixTimeline::analyze(&mut detector, audio)?;
+    let encoder = Encoder::new(env, models)?;
+    discover_with_sessions(env, models, audio, detector, encoder, timeline)
+}
+
+pub(crate) fn discover_with_sessions(
+    env: &Environment,
+    models: &Path,
+    audio: &[f32],
+    mut detector: Session,
+    mut encoder: Encoder,
+    timeline: MixTimeline,
+) -> Result<Discovered> {
+    let debug = std::env::var_os("STUDIO_DEBUG").is_some();
     let rec_p90_power = f64::from(timeline.rec_p90_rms).powi(2);
     let turn_power_floor = (rec_p90_power * 1e-4).clamp(1e-10, 1e-7);
     let frag_power_floor = (rec_p90_power * 1e-5).clamp(1e-11, 1e-8);
@@ -1213,7 +1240,6 @@ pub(crate) fn discover(env: &Environment, models: &Path, audio: &[f32]) -> Resul
     let (raw_turns, chunk_slots) =
         raw_candidates_from_timeline(&timeline, audio, turn_power_floor);
 
-    let mut encoder = Encoder::new(env, models)?;
     let mut moss: Option<Session> = None;
 
     // Classify every 4s separation window using the dense MixTimeline so Pass-1

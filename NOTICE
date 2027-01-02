@@ -83,7 +83,10 @@ included in this repository; users download and SHA-256-verify them separately:
   Apache 2.0.
 - pyannote segmentation & WeSpeaker embedding ONNX conversions by Fredrik
   Karlsson Speech (https://huggingface.co/FredrikKarlssonSpeech/pyannote-speaker-diarization-onnx),
-  CC BY 4.0.
+  CC BY 4.0, and BUT Speech@FIT / Community-1 PLDA + x-vector transforms
+  (https://huggingface.co/grikdotnet/Pyannote-Community-1-PLDA-VBx), CC BY 4.0;
+  pure-Rust VBx equations in studio/src/vbx.rs adapted from BUTSpeechFIT/VBx
+  (Apache 2.0).
 - Nearfield Best v2.3.1 (https://github.com/Ground-State-Foundry/nearfield),
   Apache 2.0, and GTCRN (https://github.com/Xiaobin-Rong/gtcrn), MIT (closest-voice mode).
 - 40C3 conference talk manifests (studio/tests/heldout/sources.tsv and

@@ -5,8 +5,9 @@
 //! crossfading across 50%-overlapped windows.
 use crate::{
     RATE,
-    diarize::{MixTimeline, WindowKind},
+    diarize::{GRID_FRAME, MixTimeline, STEP, WindowKind},
     discover::{Encoder, SpeakerProfile, cosine},
+    separate::resolve_model,
 };
 use anyhow::{Context, Result, ensure};
 use ort::{
@@ -201,12 +202,17 @@ pub(crate) fn pair(model: &mut Session, x: &[f32]) -> Result<[Vec<f32>; 2]> {
 }
 
 pub(crate) fn separator(env: &Environment, models: &Path) -> ort::Result<Session> {
+    let moss_path = resolve_model(
+        models,
+        "mossformer2_int8_matmul.onnx",
+        "mossformer2-ss-16k.onnx",
+    );
     Session::builder(env)?
         .with_auto_device(AutoDevicePolicy::PreferCPU)?
         .with_intra_threads(6)?
         .with_inter_threads(1)?
         .with_memory_pattern(false)?
-        .commit_from_file(models.join("mossformer2-ss-16k.onnx"))
+        .commit_from_file(moss_path)
 }
 
 // Exact maximum-weight partial injective assignment between S streams and K speakers
@@ -1156,6 +1162,179 @@ pub(crate) fn separate_profiles(
             n_fallback
         );
     }
+    Ok(tracks)
+}
+
+/// Surgical overlap-only separation guided by a PLDA/VBx diarization timeline.
+///
+/// - `0` active speakers -> zeros (goes cleanly to `noise.wav`)
+/// - `1` active speaker `k` -> routes `audio` directly to `tracks[k]` with
+///   smooth 20 ms raised-cosine fades (0 MossFormer2 calls, 0 solo distortion)
+/// - `>= 2` active speakers -> lazy-loads MossFormer2 ONLY for contiguous
+///   overlap spans (padded ±0.5 s for context) and crossfades cleanly back into
+///   the solo tracks.
+pub(crate) fn separate_surgical_vbx(
+    env: &Environment,
+    models: &Path,
+    audio: &[f32],
+    profiles: &[SpeakerProfile],
+    frame_masks: &[Vec<bool>],
+    timeline: &MixTimeline,
+    encoder: Encoder,
+) -> Result<Vec<Vec<f32>>> {
+    let n_spk = profiles.len();
+    let n_samp = audio.len();
+    let mut tracks = vec![vec![0.0f32; n_samp]; n_spk];
+    if n_spk == 0 || n_samp == 0 || frame_masks.is_empty() {
+        return Ok(tracks);
+    }
+    let n_frames = frame_masks[0].len();
+
+    // 1. Direct solo routing + collect overlap frame indices (both VBx >=2
+    //    active speakers and soft mix-level overlap posteriors >= 0.25)
+    let mut ovl_frames = vec![false; n_frames];
+    let mut solo_owner = vec![None::<usize>; n_frames];
+    for fi in 0..n_frames {
+        let mut active_cnt = 0usize;
+        let mut last_k = 0usize;
+        for (k, m) in frame_masks.iter().enumerate() {
+            if fi < m.len() && m[fi] {
+                active_cnt += 1;
+                last_k = k;
+            }
+        }
+        let g = ((fi * STEP) / GRID_FRAME).min(timeline.p_ovl.len().saturating_sub(1));
+        let soft_ovl = timeline.p_ovl.get(g).copied().unwrap_or(0.0) >= 0.25;
+        if active_cnt == 1 {
+            solo_owner[fi] = Some(last_k);
+            if soft_ovl {
+                ovl_frames[fi] = true;
+            }
+        } else if active_cnt >= 2 {
+            ovl_frames[fi] = true;
+        }
+    }
+
+    // Fill solo frames with smooth 20 ms raised-cosine boundary fades
+    let fade_n = (RATE / 50).min(STEP); // 20 ms (<= 1 frame)
+    for fi in 0..n_frames {
+        if let Some(k) = solo_owner[fi] {
+            let s0 = (fi * STEP).min(n_samp);
+            let s1 = ((fi + 1) * STEP).min(n_samp);
+            if s1 <= s0 {
+                continue;
+            }
+            tracks[k][s0..s1].copy_from_slice(&audio[s0..s1]);
+            let prev_same = fi > 0 && solo_owner[fi - 1] == Some(k);
+            let next_same = fi + 1 < n_frames && solo_owner[fi + 1] == Some(k);
+            if !prev_same {
+                let len = fade_n.min(s1 - s0);
+                for j in 0..len {
+                    let w = 0.5 - 0.5 * (PI * (j as f32 + 0.5) / len as f32).cos();
+                    tracks[k][s0 + j] *= w;
+                }
+            }
+            if !next_same {
+                let len = fade_n.min(s1 - s0);
+                for j in 0..len {
+                    let w = 0.5 + 0.5 * (PI * (j as f32 + 0.5) / len as f32).cos();
+                    tracks[k][s1 - len + j] *= w;
+                }
+            }
+        }
+    }
+
+    // 2. Build merged overlap sample spans (merge gaps <= 1.0 s, pad ±0.5 s)
+    let mut raw_spans: Vec<Range<usize>> = Vec::new();
+    let mut cur_start = None;
+    for (fi, &ov) in ovl_frames.iter().enumerate() {
+        match (ov, cur_start) {
+            (true, None) => cur_start = Some(fi),
+            (false, Some(a)) => {
+                raw_spans.push((a * STEP).min(n_samp)..(fi * STEP).min(n_samp));
+                cur_start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(a) = cur_start {
+        raw_spans.push((a * STEP).min(n_samp)..n_samp);
+    }
+    if raw_spans.is_empty() {
+        return Ok(tracks);
+    }
+
+    let pad = RATE / 2; // 0.5 s context on each side
+    let merge_gap = RATE; // 1.0 s
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    for r in raw_spans {
+        let lo = r.start.saturating_sub(pad);
+        let hi = (r.end + pad).min(n_samp);
+        if let Some(last) = spans.last_mut()
+            && lo <= last.end + merge_gap
+        {
+            last.end = last.end.max(hi);
+        } else {
+            spans.push(lo..hi);
+        }
+    }
+
+    // Lazy-load MossFormer2 ONLY when overlap spans exist!
+    let mut moss = separator(env, models).context("opening MossFormer2 SS")?;
+    let mut matcher = Matcher {
+        encoder,
+        profiles: profiles.to_vec(),
+    };
+
+    for span in spans {
+        // Ensure at least 2.0 s window for stable MossFormer2 separation when possible
+        let min_win = (2 * RATE).min(n_samp);
+        let mut lo = span.start;
+        let mut hi = span.end;
+        if hi - lo < min_win {
+            let need = min_win - (hi - lo);
+            lo = lo.saturating_sub(need / 2);
+            hi = (lo + min_win).min(n_samp);
+            lo = hi.saturating_sub(min_win);
+        }
+        let span_len = hi - lo;
+        let sub_audio = &audio[lo..hi];
+        let sub_wins = windows(span_len);
+        let mut sub_tracks = vec![vec![0.0f32; span_len]; n_spk];
+        let mut prev_end = None;
+        for w in &sub_wins {
+            // Estimate active speaker count in this sub-window from frame_masks
+            let f0 = (lo + w.start) / STEP;
+            let f1 = (lo + w.end).div_ceil(STEP).min(n_frames);
+            let mut active_set = vec![false; n_spk];
+            for (k, m) in frame_masks.iter().enumerate() {
+                if f0 < f1 && f1 <= m.len() && m[f0..f1].iter().any(|&v| v) {
+                    active_set[k] = true;
+                }
+            }
+            let est_slots = active_set.iter().filter(|&&v| v).count().max(2);
+            let block = matcher.split(&mut moss, &sub_audio[w.clone()], None, est_slots)?;
+            blend_window(&mut sub_tracks, block, prev_end, w);
+            prev_end = Some(w.end);
+        }
+
+        // Crossfade separated span cleanly into global tracks (80 ms edges)
+        let xfade = (RATE * 8 / 100).min(span_len / 4);
+        for k in 0..n_spk {
+            for j in 0..span_len {
+                let w = if xfade > 0 && j < xfade {
+                    0.5 - 0.5 * (PI * (j as f32 + 0.5) / xfade as f32).cos()
+                } else if xfade > 0 && j >= span_len - xfade {
+                    let tail = span_len - 1 - j;
+                    0.5 - 0.5 * (PI * (tail as f32 + 0.5) / xfade as f32).cos()
+                } else {
+                    1.0
+                };
+                tracks[k][lo + j] = tracks[k][lo + j] * (1.0 - w) + sub_tracks[k][j] * w;
+            }
+        }
+    }
+
     Ok(tracks)
 }
 

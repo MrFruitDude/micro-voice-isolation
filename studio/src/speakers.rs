@@ -313,12 +313,14 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
         let mut detector = session(&env, &seg_path).context("loading segmentation")?;
         if let Some(fr) = nemotron::diarize(&env, models, &mut detector, &audio)? {
             // 1. Saturated (8 speakers): hand off to 16-speaker PLDA/VBx.
-            // 2. Dense overlap (>= 29% simultaneous speech) or buried quiet voice:
-            //    hand off to blind MossFormer2 discovery + full separation.
-            // 3. Standard meetings/podcasts/interviews (1-7 speakers, <29% overlap):
-            //    zero-confusion Nemotron+pyannote RTTM + surgical overlap-only stems.
+            // 2. Extreme simultaneous overlap (>= 58% raw overlap or < 30% solo speech)
+            //    or buried quiet voice: hand off to blind MossFormer2 discovery.
+            // 3. Real meetings/podcasts/interviews (1-7 speakers, including dense
+            //    30-45% overlap meetings with solo turns): zero-confusion Nemotron+pyannote
+            //    RTTM + surgical overlap-only separation.
             let dense_overlap = fr.frame_masks.is_empty()
-                || fr.nem_ovl_ratio >= 0.29
+                || fr.nem_ovl_ratio >= 0.58
+                || (fr.frame_masks.len() >= 2 && fr.solo_ratio < 0.30)
                 || (fr.frame_masks.len() < 2 && fr.pya_ovl_ratio >= 0.12);
 
             if fr.saturated
@@ -339,6 +341,7 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                         &audio,
                         &vr.speakers,
                         &vr.frame_masks,
+                        None,
                         STEP,
                         &timeline,
                         encoder,
@@ -382,6 +385,7 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                         &audio,
                         &profiles,
                         &fr.frame_masks,
+                        Some(&fr.soft_ovl_mask),
                         FRAME_10MS,
                         &fr.timeline,
                         encoder,
@@ -476,6 +480,7 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                         &audio,
                         &vr.speakers,
                         &vr.frame_masks,
+                        None,
                         STEP,
                         &timeline,
                         encoder,

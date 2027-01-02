@@ -465,6 +465,7 @@ struct Matcher {
     encoder: Encoder,
     profiles: Vec<SpeakerProfile>,
     active_hint: Option<Vec<bool>>,
+    surgical_hint: bool,
 }
 
 impl Matcher {
@@ -473,6 +474,7 @@ impl Matcher {
             .active_hint
             .as_ref()
             .filter(|h| h.len() == self.profiles.len() && h.iter().filter(|&&v| v).count() >= 2);
+        let hint_bonus = if self.surgical_hint { 0.14 } else { 0.10 };
         self.profiles
             .iter()
             .enumerate()
@@ -491,7 +493,7 @@ impl Matcher {
                 if let Some(hint) = use_hint
                     && hint[k]
                 {
-                    base + 0.10
+                    base + hint_bonus
                 } else {
                     base
                 }
@@ -516,14 +518,16 @@ impl Matcher {
             .filter(|(_, f)| dot(f, f) > frame_floor)
             .map(|(i, _)| i)
             .collect();
+        let min_dur = if self.surgical_hint { 0.10 } else { 0.16 };
         let active_dur = active_indices.len() as f32 * FRAME as f32 / RATE as f32;
-        if active_indices.is_empty() || active_dur < 0.16 {
+        if active_indices.is_empty() || active_dur < min_dur {
             return Ok((vec![0.; self.profiles.len()], 0.0));
         }
         let first = *active_indices.first().unwrap();
         let last = *active_indices.last().unwrap();
         let clip = &x[first.saturating_sub(2) * FRAME..((last + 3) * FRAME).min(x.len())];
-        if clip.len() < RATE / 5 {
+        let min_clip = if self.surgical_hint { RATE / 8 } else { RATE / 5 };
+        if clip.len() < min_clip {
             return Ok((vec![0.; self.profiles.len()], 0.0));
         }
         let v = self.encoder.voice(clip)?;
@@ -611,7 +615,8 @@ impl Matcher {
                 let hi = (t + radius).min(len);
                 let slice = &ys[s][lo..hi];
                 let (local, dur) = self.scores_with_dur(slice, stream_mean[s])?;
-                if dur < 0.16 {
+                let min_local_dur = if self.surgical_hint { 0.10 } else { 0.16 };
+                if dur < min_local_dur {
                     // No meaningful speech in this 2s local window around t.
                     // Keep stream gated off so residual noise/echo does not
                     // leak onto wrong tracks during another speaker's solo.
@@ -621,7 +626,7 @@ impl Matcher {
                 let w_local = if dur >= 0.85 {
                     0.72
                 } else {
-                    0.42 + 0.30 * ((dur - 0.16) / 0.69).clamp(0.0, 1.0)
+                    0.42 + 0.30 * ((dur - min_local_dur) / (0.85 - min_local_dur)).clamp(0.0, 1.0)
                 };
                 let w_global = 1.0 - w_local;
                 for k in 0..k_count {
@@ -629,7 +634,8 @@ impl Matcher {
                 }
             }
 
-            let owners = assign_with_reclaim(&joint_mat, 0.06, 0.42);
+            let assign_floor = if self.surgical_hint { 0.03 } else { 0.06 };
+            let owners = assign_with_reclaim(&joint_mat, assign_floor, 0.42);
             let mut next_gains = vec![vec![0.0f32; k_count]; s_count];
             for s in 0..s_count {
                 if !active_stream[s] {
@@ -637,7 +643,11 @@ impl Matcher {
                 }
                 if let Some(k) = owners[s] {
                     let sc = joint_mat[s][k];
-                    next_gains[s][k] = ((sc - 0.04) / 0.11).clamp(0.0, 1.0);
+                    next_gains[s][k] = if self.surgical_hint {
+                        ((sc - 0.02) / 0.10).clamp(0.0, 1.0)
+                    } else {
+                        ((sc - 0.04) / 0.11).clamp(0.0, 1.0)
+                    };
                 }
             }
 
@@ -1108,6 +1118,7 @@ pub(crate) fn separate_profiles(
         encoder,
         profiles: profiles.to_vec(),
         active_hint: None,
+        surgical_hint: false,
     };
     let mut tracks = vec![vec![0.; audio.len()]; profiles.len()];
     let wins = windows(audio.len());
@@ -1205,6 +1216,7 @@ pub(crate) fn separate_surgical(
     audio: &[f32],
     profiles: &[SpeakerProfile],
     frame_masks: &[Vec<bool>],
+    soft_ovl_mask: Option<&[bool]>,
     frame_step: usize,
     timeline: &MixTimeline,
     encoder: Encoder,
@@ -1217,10 +1229,10 @@ pub(crate) fn separate_surgical(
     }
     let n_frames = frame_masks[0].len();
 
-    // Sustained pyannote overlap (>= 0.45 for >= 80 ms) catches rare missed overlaps
-    // without triggering MossFormer2 on isolated 20 ms room-noise blips.
-    let mut sustained_ovl: Vec<bool> = timeline.p_ovl.iter().map(|&p| p >= 0.45).collect();
-    crate::diarize::morph_smooth(&mut sustained_ovl, 2, 4);
+    // Sustained pyannote overlap (>= 0.35 for >= 60 ms) + optional soft Nemotron overlap
+    // catches subtle overlap boundaries without altering hard RTTM masks.
+    let mut sustained_ovl: Vec<bool> = timeline.p_ovl.iter().map(|&p| p >= 0.35).collect();
+    crate::diarize::morph_smooth(&mut sustained_ovl, 3, 3);
 
     // 1. Direct solo routing + collect overlap frame indices
     let mut ovl_frames = vec![false; n_frames];
@@ -1235,7 +1247,10 @@ pub(crate) fn separate_surgical(
             }
         }
         let g = ((fi * frame_step) / GRID_FRAME).min(sustained_ovl.len().saturating_sub(1));
-        let soft_ovl = sustained_ovl.get(g).copied().unwrap_or(false);
+        let soft_ovl = sustained_ovl.get(g).copied().unwrap_or(false)
+            || soft_ovl_mask
+                .and_then(|sm| sm.get(fi).copied())
+                .unwrap_or(false);
         if active_cnt == 1 {
             solo_owner[fi] = Some(last_k);
             if soft_ovl {
@@ -1340,7 +1355,27 @@ pub(crate) fn separate_surgical(
         encoder,
         profiles: profiles.to_vec(),
         active_hint: None,
+        surgical_hint: true,
     };
+
+    // Build a smooth per-frame surgical blend mask so MossFormer2 gets full >= 1.5 s
+    // context, while replacing tracks across actual overlap frames plus ±200 ms boundary
+    // margin (covering diarizer onset/offset latency) and leaving distant solo speech lossless.
+    let ovl_core_frames = (RATE * 20 / 100).div_ceil(frame_step); // 200 ms
+    let ovl_ramp_frames = (RATE * 8 / 100).div_ceil(frame_step).max(1); // 80 ms
+    let mut ovl_dist = vec![usize::MAX; n_frames];
+    for fi in 0..n_frames {
+        if ovl_frames[fi] {
+            ovl_dist[fi] = 0;
+        } else if fi > 0 && ovl_dist[fi - 1] < usize::MAX {
+            ovl_dist[fi] = ovl_dist[fi - 1] + 1;
+        }
+    }
+    for fi in (0..n_frames.saturating_sub(1)).rev() {
+        if ovl_dist[fi + 1] < usize::MAX && ovl_dist[fi + 1] + 1 < ovl_dist[fi] {
+            ovl_dist[fi] = ovl_dist[fi + 1] + 1;
+        }
+    }
 
     for span in spans {
         // Ensure at least 1.5 s window for stable MossFormer2 separation when possible
@@ -1359,35 +1394,70 @@ pub(crate) fn separate_surgical(
         let mut sub_tracks = vec![vec![0.0f32; span_len]; n_spk];
         let mut prev_end = None;
         for w in &sub_wins {
-            // Estimate active speakers in this sub-window from frame_masks
+            // Estimate active speakers and true peak simultaneous count in this sub-window.
+            // Using max simultaneous speakers (rather than distinct speakers anywhere in 4 s)
+            // avoids expensive 3-speaker peeling on 2-way overlaps flanked by a 3rd solo turn.
             let f0 = (lo + w.start) / frame_step;
             let f1 = (lo + w.end).div_ceil(frame_step).min(n_frames);
             let mut active_set = vec![false; n_spk];
-            for (k, m) in frame_masks.iter().enumerate() {
-                if f0 < f1 && f1 <= m.len() && m[f0..f1].iter().any(|&v| v) {
-                    active_set[k] = true;
+            let mut max_simul = 0usize;
+            for fi in f0..f1 {
+                let mut sim = 0usize;
+                for (k, m) in frame_masks.iter().enumerate() {
+                    if fi < m.len() && m[fi] {
+                        active_set[k] = true;
+                        sim += 1;
+                    }
+                }
+                if sim > max_simul {
+                    max_simul = sim;
                 }
             }
-            let est_slots = active_set.iter().filter(|&&v| v).count().max(2);
+            // Allow split()'s residual-energy guard to peel a 3rd speaker whenever >= 3
+            // speakers are active in the window and overlap is present; split() skips
+            // Pass 2/3 automatically whenever 2 streams already explain the window cleanly.
+            let n_win_spks = active_set.iter().filter(|&&v| v).count();
+            let has_ovl = ovl_frames[f0..f1].iter().any(|&v| v);
+            let est_slots = if n_win_spks >= 3 && (max_simul >= 2 || has_ovl) {
+                n_win_spks
+            } else {
+                max_simul.max(2)
+            };
             matcher.active_hint = Some(active_set);
             let block = matcher.split(&mut moss, &sub_audio[w.clone()], None, est_slots)?;
             blend_window(&mut sub_tracks, block, prev_end, w);
             prev_end = Some(w.end);
         }
 
-        // Crossfade separated span cleanly into global tracks (60 ms edges)
+        // Crossfade separated audio ONLY where overlap occurs (with smooth 60 ms ramps),
+        // keeping surrounding context solo frames 100% lossless.
         let xfade = (RATE * 6 / 100).min(span_len / 4);
-        for k in 0..n_spk {
-            for j in 0..span_len {
-                let w = if xfade > 0 && j < xfade {
-                    0.5 - 0.5 * (PI * (j as f32 + 0.5) / xfade as f32).cos()
-                } else if xfade > 0 && j >= span_len - xfade {
-                    let tail = span_len - 1 - j;
-                    0.5 - 0.5 * (PI * (tail as f32 + 0.5) / xfade as f32).cos()
-                } else {
-                    1.0
-                };
-                tracks[k][lo + j] = tracks[k][lo + j] * (1.0 - w) + sub_tracks[k][j] * w;
+        for j in 0..span_len {
+            let pos = lo + j;
+            let fi = (pos / frame_step).min(n_frames.saturating_sub(1));
+            let d = ovl_dist[fi];
+            let w_ovl = if d <= ovl_core_frames {
+                1.0f32
+            } else if d < ovl_core_frames + ovl_ramp_frames {
+                let frac = (d - ovl_core_frames) as f32 / ovl_ramp_frames as f32;
+                0.5 + 0.5 * (PI * frac).cos()
+            } else {
+                0.0f32
+            };
+            if w_ovl <= 0.0 {
+                continue;
+            }
+            let w_edge = if xfade > 0 && j < xfade {
+                0.5 - 0.5 * (PI * (j as f32 + 0.5) / xfade as f32).cos()
+            } else if xfade > 0 && j >= span_len - xfade {
+                let tail = span_len - 1 - j;
+                0.5 - 0.5 * (PI * (tail as f32 + 0.5) / xfade as f32).cos()
+            } else {
+                1.0
+            };
+            let w = w_ovl * w_edge;
+            for k in 0..n_spk {
+                tracks[k][pos] = tracks[k][pos] * (1.0 - w) + sub_tracks[k][j] * w;
             }
         }
     }

@@ -1,10 +1,10 @@
 # Micro Studio Diarization & ASR Benchmark (`holdout-01`, Real Meetings, Whisper/WhisperX & Wispr Flow)
 
-**Summary (Baseline → v3 → v4 → v5 → Micro Studio v6 HPF-AGC Adaptive Fusion).** Micro Studio is a **source-separation-first** local Rust pipeline rather than a pure timestamp diarizer. **Micro Studio v6** (`SHA-256: 8ee3f02f85e2df2586a03a882d90dc6e69eca892c7817762398d8c3d03b36864`) lowers real-meeting strict DER further to **`8.42%`** (`3/3` exact counts, **`0.34%` confusion**, `4.42%` at `c=0.25`, `0.58×` RTF, **`21.57%` ICSI cpWER** vs `43.51%` WhisperX and `92.40%` raw Whisper), reaches **`+17.14 dB`** on `holdout-01` (`11.21%` Whisper cpWER, `91.48%` overlap recall, `15.79%` strict DER, `12/12` exact) and **`+17.34 dB`** on sealed `holdout-02` (`12/12` exact, `13.00%` DER), and beats standalone Nemotron-3 INT8 across a **138-clip 5-domain unseen held-out suite** (`14.70%` vs `17.83%`):
+**Summary (Baseline → v3 → v4 → v5 → v6 → Micro Studio v7 p05-AGC + Soft-Overlap Surgical Separation).** Micro Studio is a **source-separation-first** local Rust pipeline rather than a pure timestamp diarizer. **Micro Studio v7** (`SHA-256: dfe37dbb0501848eb96c772ec0547eeddaa6a85a2255a47a981a8b260c5e52ed`) reaches **`8.41%`** real-meeting strict DER (`3/3` exact counts, **`0.34%` confusion**, `4.42%` at `c=0.25`, `85.44%` ICSI word recall), slashes `holdout-01` Whisper `cpWER` to **`9.63%`** (first time sub-10%!, `+16.90 dB`, `12/12` exact, **2× faster**) and hits **`+17.37 dB`** on sealed unseen `holdout-02` (`12/12` exact, `205.5 s` — **1.89× faster**), while beating standalone Nemotron-3 INT8 across a **138-clip 5-domain unseen held-out suite** (**`13.73%`** vs `17.83%`, winning AMI-SDM `-8.31 pp`, AMI-IHM `-11.07 pp`, and AliMeeting Mandarin `-1.00 pp`):
 
-![Micro Studio v6 vs WhisperX and Whisper](../assets/studio-bars.png)
+![Micro Studio v7 vs WhisperX and Whisper](../assets/studio-bars.png)
 
-![Micro Studio v6 scorecard](../assets/studio-scorecard.png)
+![Micro Studio v7 scorecard](../assets/studio-scorecard.png)
 
 **v3 (`327 MB` FP32) reference highlights:**
 

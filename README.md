@@ -234,19 +234,19 @@ Another recognizer will give other numbers.
 
 For offline listening, diarization, and separating **1 to 16 speakers** (and up to **4 simultaneous talkers at once**) into individual lossless-sum WAV tracks on CPU, see **[studio/](studio/README.md)**. For the native macOS desktop app built **100% in Blood** (accepting any audio or video format via `ffmpeg` with live per-track Solo/Mute/Volume mixing and waveforms), see **[app/](app/README.md)**. Both leave the streaming Micro assembly filter and weights untouched.
 
-- **5-Domain Unseen Held-Out Suite (138 unseen recordings, 96.8 min, zero test tuning, `0` PCM errors):** **Micro Studio v6** achieves **14.70%** aggregate strict DER (`104/138` exact counts, `0.37× RTF`) vs **17.83%** for standalone **NVIDIA Nemotron-3-Diarization INT8** (`-3.13%` overall win while also outputting lossless-sum isolated speaker tracks):
-  - `AMI-SDM test WIDE (48 excerpts, 36 min)`: **17.68%** vs **25.79%** Nemotron-3 (`-8.11%`)
-  - `AMI-IHM test (16 headset meetings)`: **14.90%** vs **26.38%** Nemotron-3 (`-11.48%`)
-  - `CALLHOME English (28 unseen 8 kHz phone calls)`: **15.01%** vs **14.92%** Nemotron-3 (`28/28` exact, `0.23%` confusion)
-  - `VoxConverse test WIDE (40 unseen clips, shards 1–10)`: **5.96%** vs **5.07%** Nemotron-3 (beating all commercial APIs `8.1–9.1%`)
-  - `AliMeeting Mandarin (6 far-field dense-overlap meetings)`: **29.25%** vs **17.50%** Nemotron-3 *(diagnostic finding: dense Mandarin overlap tripped the `>= 29%` blind fallback)*
-- **Frozen Official Standard Corpora:** **15.72%** strict DER (`12.52%` `c=0.25`) on `AMI-SDM test (n=16)` at `0.28× RTF` (`$0.0042/audio-hr` CPU) and **5.08%** (`3.16%` `c=0.25`, `21/22` exact) on `VoxConverse test (n=22)` at `0.13× RTF` (`$0.0020/audio-hr`).
-- **Real meetings (`ICSI Bdb001` + sample):** **8.42%** strict DER (`3/3` exact counts, `0.34%` confusion, `4.42%` at `c=0.25`) and **21.57%** Whisper cpWER (vs `43.5%` WhisperX and `92.4%` raw Whisper).
-- **Overlapping speech & edge-of-capabilities:** **60 / 60** voices improved and **24 / 24** exact counts across `holdout-01` (**`+17.14 dB`**, `11.2%` Whisper cpWER) and sealed unseen `holdout-02` (**`+17.34 dB`**, `13.0%` DER), plus **`+15.86 dB`** median gain (`4/4` exact, `0` PCM errors) with **4 speakers talking at the exact same instant**.
+- **5-Domain Unseen Held-Out Suite (138 unseen recordings, 96.8 min, zero test tuning, `0` PCM errors):** **Micro Studio v7** achieves **13.73%** aggregate strict DER (`107/138` exact counts, `0.35× RTF`) vs **17.83%** for standalone **NVIDIA Nemotron-3-Diarization INT8** (**`-4.10%`** overall win while also outputting lossless-sum isolated speaker tracks):
+  - `AMI-SDM test WIDE (48 excerpts, 36 min)`: **17.48%** vs **25.79%** Nemotron-3 (**`-8.31%`**)
+  - `AMI-IHM test (16 headset meetings)`: **15.31%** vs **26.38%** Nemotron-3 (**`-11.07%`**)
+  - `AliMeeting Mandarin (6 far-field dense-overlap meetings)`: **16.50%** vs **17.50%** Nemotron-3 (**`-1.00%`**, `5/6` exact — down `12.75 pp` from v6!)
+  - `CALLHOME English (28 unseen 8 kHz phone calls)`: **14.99%** vs **14.92%** Nemotron-3 (`28/28` exact, `0.23%` confusion)
+  - `VoxConverse test WIDE (40 unseen clips, shards 1–10)`: **5.77%** vs **5.07%** Nemotron-3 (beating all commercial APIs `8.1–9.1%`)
+- **Frozen Official Standard Corpora:** **15.28%** strict DER (`12.03%` `c=0.25`, **`8.98%`** `c=0.25 no-ovl`) on `AMI-SDM test (n=16)` (beating `pyannote precision-2` `15.6%` API!) and **4.99%** (`3.05%` `c=0.25`, `21/22` exact, `4.47%` on `>6` speakers) on `VoxConverse test (n=22)` at `0.13× RTF` (`$0.0020/audio-hr`).
+- **Real meetings (`ICSI Bdb001` + sample):** **8.41%** strict DER (`3/3` exact counts, `0.34%` confusion, `4.42%` at `c=0.25`) and `85.44%` Whisper word recall.
+- **Overlapping speech & edge-of-capabilities:** **60 / 60** voices improved and **24 / 24** exact counts across `holdout-01` (**`+16.90 dB`**, **`9.63%`** Whisper cpWER, **2× faster**) and sealed unseen `holdout-02` (**`+17.37 dB`**, **~2× faster** at `205.5 s`), plus **`+15.58 dB`** median gain (`4/4` exact, `0` PCM errors) with **4 speakers talking at the exact same instant**.
 
-[![Micro Studio v6 vs NVIDIA Nemotron-3 across 5 unseen held-out domains](assets/wide-unseen-vs-nemotron.png)](studio/common-benchmarks.md)
+[![Micro Studio v7 vs NVIDIA Nemotron-3 across 5 unseen held-out domains](assets/wide-unseen-vs-nemotron.png)](studio/common-benchmarks.md)
 
-[![Micro Studio v6 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
+[![Micro Studio v7 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
 
 ## Changes and releases
 

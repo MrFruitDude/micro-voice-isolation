@@ -210,12 +210,13 @@ pub fn resolve_studio_bin() -> str needs { std.sys.Env, std.sys.Fs } fails { Eng
         }
     }
     let found = find_first_existing([
-        "/Users/simonrotzer/micro-voice-isolation/studio/out/v6-bin/micro-studio",
+        "/Users/simonrotzer/micro-voice-isolation/studio/out/v7-bin/micro-studio",
         "/Users/simonrotzer/micro-voice-isolation/studio/target/release/micro-studio",
+        "/Users/simonrotzer/micro-voice-isolation/studio/out/v6-bin/micro-studio",
         "/Users/simonrotzer/micro-voice-isolation/studio/out/v5-bin/micro-studio",
-        "../studio/out/v6-bin/micro-studio",
+        "../studio/out/v7-bin/micro-studio",
         "../studio/target/release/micro-studio",
-        "studio/out/v6-bin/micro-studio",
+        "studio/out/v7-bin/micro-studio",
         "studio/target/release/micro-studio",
     ])
     let .Some(bin) = found else {

@@ -115,7 +115,8 @@ pub(crate) fn condition_diar_audio(audio: &[f32]) -> Vec<f32> {
     }
     let mut sorted = frms.clone();
     sorted.sort_by(f32::total_cmp);
-    let nf_est = sorted[(nf * 15 / 100).min(nf - 1)].max(1e-5);
+    // Use 5th percentile so dense 85%+ active-speech meetings don't pollute the noise floor.
+    let nf_est = sorted[(nf * 5 / 100).min(nf - 1)].max(1e-5);
     let p90 = sorted[(nf * 90 / 100).min(nf - 1)];
     if p90 < 1e-6 {
         return w;
@@ -180,12 +181,18 @@ pub(crate) fn condition_diar_audio(audio: &[f32]) -> Vec<f32> {
 pub(crate) struct FusionResult {
     /// Per-speaker activity masks on the 10 ms (`FRAME_10MS = 160`) grid.
     pub frame_masks: Vec<Vec<bool>>,
+    /// Soft overlap mask on the 10 ms grid (2nd active speaker prob >= 0.12) used ONLY
+    /// to guide surgical audio separation so subtle overlap edges never leak raw mix,
+    /// without altering hard `diarization.rttm` masks.
+    pub soft_ovl_mask: Vec<bool>,
     /// Reused MixTimeline (zero duplicate pyannote segmentation passes).
     pub timeline: MixTimeline,
     /// True when all 8 Nemotron speaker slots are active (fall back to 16-spk VBx).
     pub saturated: bool,
     /// Fraction of raw Nemotron active speech frames with >= 2 simultaneous speakers.
     pub nem_ovl_ratio: f32,
+    /// Fraction of fused active speech frames with exactly 1 active speaker.
+    pub solo_ratio: f32,
     /// Fraction of pyannote speech frames with overlap >= 0.50.
     pub pya_ovl_ratio: f32,
 }
@@ -474,15 +481,15 @@ fn run_nemotron_probs(
 
 /// Fuse Nemotron-3 10 ms probabilities with pyannote 10 ms speech/overlap curves
 /// using dropout-adaptive thresholding and symmetric turn-bridging.
-/// Returns `(ordered_frame_masks, saturated_8_spks, raw_nem_ovl_ratio)`.
+/// Returns `(ordered_frame_masks, soft_ovl_mask, saturated_8_spks, raw_nem_ovl_ratio, fused_solo_ratio)`.
 fn fuse_timelines(
     pn: &[[f32; NEM_SPKS]],
     p_sp: &[f32],
     p_ov: &[f32],
-) -> (Vec<Vec<bool>>, bool, f32) {
+) -> (Vec<Vec<bool>>, Vec<bool>, bool, f32, f32) {
     let t_len = pn.len().min(p_sp.len()).min(p_ov.len());
     if t_len == 0 {
-        return (Vec::new(), false, 0.0);
+        return (Vec::new(), Vec::new(), false, 0.0, 0.0);
     }
 
     // Measure model-agreement speech coverage `P(max_k pn >= 0.50 | p_sp >= 0.70)`
@@ -611,7 +618,7 @@ fn fuse_timelines(
     }
 
     // 3. Morphological smoothing + drop tiny ghost speakers + stable first-appearance sort.
-    let mut kept: Vec<(usize, Vec<bool>)> = Vec::new();
+    let mut kept: Vec<(usize, usize, Vec<bool>)> = Vec::new();
     for k in 0..NEM_SPKS {
         let mut mask: Vec<bool> = (0..t_len).map(|t| bm[t][k]).collect();
         diarize::morph_smooth(&mut mask, MIN_OFF_FRAMES, MIN_ON_FRAMES);
@@ -619,13 +626,58 @@ fn fuse_timelines(
         if active_cnt >= MIN_SPK_FRAMES
             && let Some(first) = mask.iter().position(|&v| v)
         {
-            kept.push((first, mask));
+            kept.push((first, k, mask));
         }
     }
     kept.sort_by_key(|x| x.0);
     let saturated = kept.len() >= NEM_SPKS;
-    let masks = kept.into_iter().map(|x| x.1).collect();
-    (masks, saturated, nem_ovl_ratio)
+    let kept_slots: Vec<usize> = kept.iter().map(|x| x.1).collect();
+    let masks: Vec<Vec<bool>> = kept.into_iter().map(|x| x.2).collect();
+
+    // Soft overlap mask across kept speaker slots (2nd highest prob >= 0.12) for
+    // surgical audio separation boundaries without changing RTTM hard masks.
+    let mut soft_ovl = vec![false; t_len];
+    if kept_slots.len() >= 2 {
+        for t in 0..t_len {
+            let mut hi1 = 0.0f32;
+            let mut hi2 = 0.0f32;
+            for &k in &kept_slots {
+                let p = pn[t][k];
+                if p > hi1 {
+                    hi2 = hi1;
+                    hi1 = p;
+                } else if p > hi2 {
+                    hi2 = p;
+                }
+            }
+            if hi1 >= 0.35 && hi2 >= 0.12 {
+                soft_ovl[t] = true;
+            }
+        }
+        diarize::morph_smooth(&mut soft_ovl, 6, 4);
+    }
+
+    let (mut f_sp, mut f_solo) = (0usize, 0usize);
+    for t in 0..t_len {
+        let mut c = 0usize;
+        for m in &masks {
+            if m[t] {
+                c += 1;
+            }
+        }
+        if c >= 1 {
+            f_sp += 1;
+            if c == 1 {
+                f_solo += 1;
+            }
+        }
+    }
+    let solo_ratio = if f_sp > 0 {
+        f_solo as f32 / f_sp as f32
+    } else {
+        0.0
+    };
+    (masks, soft_ovl, saturated, nem_ovl_ratio, solo_ratio)
 }
 
 /// Extract per-speaker WeSpeaker voiceprints from clean solo spans of the fused masks.
@@ -781,13 +833,16 @@ pub(crate) fn diarize(
     timeline.rec_p90_rms = raw_p90;
 
     let pn = run_nemotron_probs(env, models, &conditioned)?;
-    let (frame_masks, saturated, nem_ovl_ratio) = fuse_timelines(&pn, &p_sp, &p_ov);
+    let (frame_masks, soft_ovl_mask, saturated, nem_ovl_ratio, solo_ratio) =
+        fuse_timelines(&pn, &p_sp, &p_ov);
 
     Ok(Some(FusionResult {
         frame_masks,
+        soft_ovl_mask,
         timeline,
         saturated,
         nem_ovl_ratio,
+        solo_ratio,
         pya_ovl_ratio,
     }))
 }
@@ -863,8 +918,9 @@ mod tests {
             p_sp[i] = 0.90;
         }
 
-        let (masks, saturated, _) = fuse_timelines(&pn, &p_sp, &p_ov);
+        let (masks, _, saturated, _, solo_r) = fuse_timelines(&pn, &p_sp, &p_ov);
         assert!(!saturated);
+        assert!((solo_r - 1.0).abs() < 1e-4, "single speaker must have solo_ratio == 1.0");
         assert_eq!(masks.len(), 1, "ghost speaker must be filtered");
         assert!(
             masks[0][20..120].iter().all(|&v| v),
@@ -884,8 +940,9 @@ mod tests {
             // Music/applause tail: pyannote fires 0.82, Nemotron is 0.0
             sp_c[i] = 0.82;
         }
-        let (masks_c, _, _) = fuse_timelines(&pn_c, &sp_c, &ov_c);
+        let (masks_c, _, _, _, solo_c) = fuse_timelines(&pn_c, &sp_c, &ov_c);
         assert_eq!(masks_c.len(), 1);
+        assert!((solo_c - 1.0).abs() < 1e-4);
         assert!(
             masks_c[0][450..454].iter().all(|&v| !v),
             "clean audio must not blindly dilate into zero-prob music/applause tails"

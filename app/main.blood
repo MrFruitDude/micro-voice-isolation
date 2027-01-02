@@ -53,6 +53,7 @@ pub struct TrackUi {
 
 pub struct AppState {
     pub path_input: str = ""
+    pub loaded_path: str = ""
     pub processing: bool = false
     pub status_text: str = ""
     pub notice_text: str = ""
@@ -105,6 +106,13 @@ fn sync_mix_to_audio(s: AppState, audio: std.sync.Shared<std.sync.Mutex<AudioSha
         st.mix = move mv
         st.original_mode = s.original_mode
     }
+}
+
+fn format_elapsed_sec(ms: u64) -> str {
+    let tenths_total = (ms + 50) / 100
+    let secs = tenths_total / 10
+    let tenths = tenths_total % 10
+    "${secs}.${tenths}s"
 }
 
 fn start_job(
@@ -324,13 +332,12 @@ fn draw_app(s: AppState, mut v: ui.View<Msg>) {
                 pad: pad_all(36.0f32),
             })
             v.col("empty_drop", ui.Box { style: drop_card, w: .Fill, h: .Fill, gap: 14.0f32, align: .Center, justify: .Center }) { mut v =>
-                v.on_click(Msg.OpenDialog)
-                v.text("hero_t", "Drop in any audio or video recording", hero_st)
+                v.text("hero_t", "Open or paste any audio or video recording", hero_st)
                 v.text("hero_sub", "Supports MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC, OGG, Opus, Voice Memos, Plaud & more.", sec_st)
-                v.text("hero_sub2", "Click anywhere here to choose a file, press Cmd+V to paste a file from Finder, or paste a path above.", sec_st)
+                v.text("hero_sub2", "Choose a file below, press Cmd+V with a copied Finder file or path, or drop a file onto Micro Studio.app.", sec_st)
                 v.row("hero_btns", ui.Box { w: .Hug, h: .Hug, gap: 10.0f32, pad: pad_xy(0.0f32, 8.0f32) }) { mut v =>
                     v.button_styled("hero_open", "Choose Audio or Video...", primary_btn, Msg.OpenDialog)
-                    v.button_styled("hero_paste", "Paste Copied File (Cmd+V)", ghost_btn, Msg.PasteFile)
+                    v.button_styled("hero_paste", "Paste File or Path (Cmd+V)", ghost_btn, Msg.PasteFile)
                 }
             }
         } else {
@@ -583,8 +590,10 @@ pub fn main() -> u8 {
                                 }
                                 if !files.is_empty() {
                                     start_job(mut s, files[0], job_tx, audio_shared, mut cmds)
+                                } else if read_clipboard_text() is .Some(txt) {
+                                    start_job(mut s, txt, job_tx, audio_shared, mut cmds)
                                 } else {
-                                    s.notice_text = "Clipboard has no copied file. Copy an audio or video file in Finder (Cmd+C), then press Cmd+V."
+                                    s.notice_text = "Clipboard is empty. Copy an audio or video file in Finder (Cmd+C), or copy its path, then press Cmd+V."
                                     s.notice_is_error = true
                                 }
                             }
@@ -592,8 +601,10 @@ pub fn main() -> u8 {
                                 s.path_input = move text
                             }
                             Msg.SubmitPath => {
-                                let p = s.path_input.clone()
-                                start_job(mut s, p, job_tx, audio_shared, mut cmds)
+                                if !s.processing && (!s.has_session || clean_input_path(s.path_input) != s.loaded_path) {
+                                    let p = s.path_input.clone()
+                                    start_job(mut s, p, job_tx, audio_shared, mut cmds)
+                                }
                             }
                             Msg.TogglePlay => {
                                 if s.has_session && !s.processing {
@@ -728,6 +739,8 @@ pub fn main() -> u8 {
                                         match move job_res {
                                             .Ready { session } => {
                                                 s.has_session = true
+                                                s.loaded_path = session.source_path.clone()
+                                                s.path_input = session.source_path.clone()
                                                 s.source_name = session.source_name
                                                 s.out_dir = session.out_dir
                                                 s.sample_rate = session.sample_rate
@@ -768,8 +781,8 @@ pub fn main() -> u8 {
                                                     st.tracks = move pcm_tracks
                                                     st.mix = move mix_vec
                                                 }
-                                                let sec = (session.elapsed_ms.to_f64() / 1000.0)
-                                                s.notice_text = "Ready in ${sec}s — Background noise muted by default. Press Space to play."
+                                                let sec = format_elapsed_sec(session.elapsed_ms)
+                                                s.notice_text = "Ready in ${sec} — Background noise muted by default. Press Space to play."
                                                 s.notice_is_error = false
                                             }
                                             .Failed { detail } => {

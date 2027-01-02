@@ -47,7 +47,57 @@ pub fn speaker_color_rgb(idx: u64) -> u32 {
 
 pub const NOISE_COLOR_RGB: u32 = 0x64748Bu32
 
-/// Cleans pasted/dropped paths (trims whitespace, surrounding quotes, `file://` prefix).
+fn hex_val(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' {
+        .Some(b - '0')
+    } else if b >= 'a' && b <= 'f' {
+        .Some(b - 'a' + 10u8)
+    } else if b >= 'A' && b <= 'F' {
+        .Some(b - 'A' + 10u8)
+    } else {
+        .None
+    }
+}
+
+fn percent_decode(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let ch: u8 = s.byte(i)
+        let pct: u8 = '%'
+        if ch == pct && i + 2 < s.len() {
+            let hi = hex_val(s.byte(i + 1))
+            let lo = hex_val(s.byte(i + 2))
+            if hi is .Some(h) && lo is .Some(l) {
+                b.push_byte((h << 4u8) | l)
+                i += 3
+                continue
+            }
+        }
+        b.push_byte(ch)
+        i += 1
+    }
+    b.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+fn unescape_shell_path(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    let bs: u8 = '\\'
+    while i < s.len() {
+        let ch: u8 = s.byte(i)
+        if ch == bs && i + 1 < s.len() {
+            b.push_byte(s.byte(i + 1))
+            i += 2
+        } else {
+            b.push_byte(ch)
+            i += 1
+        }
+    }
+    b.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Cleans pasted/dropped paths (trims whitespace, quotes, `file://` URLs, `%XX`, `~/`).
 pub fn clean_input_path(raw: str) -> str {
     let s = raw.trim().clone()
     if s.len() >= 2 {
@@ -59,11 +109,32 @@ pub fn clean_input_path(raw: str) -> str {
             s = s[1..s.len() - 1].clone()
         }
     }
-    if s.starts_with("file://") {
+    if s.starts_with("file://localhost/") {
+        s = s[16..s.len()].clone()
+        s = percent_decode(s)
+    } else if s.starts_with("file://") {
         s = s[7..s.len()].clone()
-        s = s.replace("%20", " ")
+        s = percent_decode(s)
     }
     s.trim().clone()
+}
+
+pub fn resolve_user_path(raw: str, home_dir: str) -> str needs { std.sys.Fs } {
+    let p = clean_input_path(raw)
+    if p.starts_with("~/") && !home_dir.is_empty() {
+        let rest = p[2..p.len()].clone()
+        p = std.path.join(home_dir, rest)
+    }
+    let ok = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+    if ok {
+        return p
+    }
+    let unesc = unescape_shell_path(p)
+    let ok2 = std.sys.Fs.exists(unesc) catch { std.sys.IoError { .. } => false }
+    if ok2 {
+        return unesc
+    }
+    p
 }
 
 pub fn basename_of(path: str) -> str {
@@ -185,6 +256,7 @@ pub fn resolve_ort_dylib() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
 }
 
 pub struct ToolsConfig {
+    pub home_dir: str
     pub ffmpeg: str
     pub ffplay: str
     pub studio_bin: Option<str>
@@ -193,9 +265,11 @@ pub struct ToolsConfig {
 }
 
 pub fn discover_tools() -> ToolsConfig needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
     let sb = try { resolve_studio_bin()? }
     let md = try { resolve_models_dir()? }
     ToolsConfig {
+        home_dir: home,
         ffmpeg: resolve_ffmpeg(),
         ffplay: resolve_ffplay(),
         studio_bin: sb.ok(),
@@ -204,7 +278,7 @@ pub fn discover_tools() -> ToolsConfig needs { std.sys.Env, std.sys.Fs } {
     }
 }
 
-/// Decodes ANY audio or video format via ffmpeg into 16 kHz mono 16-bit PCM WAV.
+/// Decodes ANY audio or video format via ffmpeg (with macOS afconvert fallback) into 16 kHz mono PCM16 WAV.
 pub fn decode_any_media(ffmpeg: str, input_path: str, out_wav: str) needs { std.sys.Process } fails { EngineError } {
     let cmd = std.sys.command(ffmpeg)
     cmd.args = [
@@ -212,6 +286,8 @@ pub fn decode_any_media(ffmpeg: str, input_path: str, out_wav: str) needs { std.
         "-v", "error",
         "-i", input_path.clone(),
         "-vn",
+        "-sn",
+        "-dn",
         "-ac", "1",
         "-ar", "16000",
         "-c:a", "pcm_s16le",
@@ -219,6 +295,13 @@ pub fn decode_any_media(ffmpeg: str, input_path: str, out_wav: str) needs { std.
     ]
     let _out = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output, .. } => {
+            // Fallback to macOS native afconvert for Apple-specific audio containers (e.g. CAF/M4A edge cases)
+            let af = std.sys.command("/usr/bin/afconvert")
+            af.args = ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", input_path.clone(), out_wav.clone()]
+            let af_res: Option<std.sys.Output> = try { std.sys.Process.run(af)? }
+            if af_res.is_some() {
+                return
+            }
             let err_txt = std.text.from_utf8_slice(output.stderr) catch { std.Malformed { .. } => "ffmpeg failed" }
             let msg = if err_txt.trim().is_empty() {
                 "Could not decode media file (no audio stream or unsupported codec)"
@@ -228,6 +311,12 @@ pub fn decode_any_media(ffmpeg: str, input_path: str, out_wav: str) needs { std.
             fail EngineError.DecodeFailed { detail: msg }
         }
         std.sys.IoError { .. } => {
+            let af = std.sys.command("/usr/bin/afconvert")
+            af.args = ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", input_path.clone(), out_wav.clone()]
+            let af_res: Option<std.sys.Output> = try { std.sys.Process.run(af)? }
+            if af_res.is_some() {
+                return
+            }
             fail EngineError.MissingTool { detail: "ffmpeg not found (install with: brew install ffmpeg)" }
         }
     }
@@ -356,6 +445,19 @@ pub fn load_session(
     }
 }
 
+/// Picks a guaranteed non-existent output subdirectory (`run-1`, `run-2`, ...)
+/// because `micro-studio` requires a fresh output directory.
+fn next_fresh_tracks_dir(session_root: str) -> str needs { std.sys.Fs } {
+    for n in 1..=10000u64 {
+        let cand = std.path.join(session_root, "run-${n}")
+        let ex = std.sys.Fs.exists(cand) catch { std.sys.IoError { .. } => false }
+        if !ex {
+            return cand
+        }
+    }
+    std.path.join(session_root, "run-overflow")
+}
+
 /// Full end-to-end pipeline: universal ffmpeg decode -> Micro Studio separation -> load stems.
 pub fn process_recording(
     raw_path: str,
@@ -363,7 +465,7 @@ pub fn process_recording(
     status_box: std.sync.Shared<std.sync.Mutex<str>>,
 ) -> LoadedSession needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { EngineError } {
     let t0 = std.time.Timer.start()
-    let input_path = clean_input_path(raw_path)
+    let input_path = resolve_user_path(raw_path, cfg.home_dir)
     let ok = std.sys.Fs.exists(input_path) catch { std.sys.IoError { .. } => false }
     if !ok {
         fail EngineError.DecodeFailed { detail: "File not found: ${input_path}" }
@@ -372,11 +474,11 @@ pub fn process_recording(
     let name = basename_of(input_path)
     let slug = sanitize_slug(name)
     let session_root = "/Users/simonrotzer/micro-voice-isolation/studio/out/app-sessions/${slug}"
-    let out_dir = std.path.join(session_root, "tracks")
-    let decoded_wav = std.path.join(session_root, "decoded_16k.wav")
-    std.sys.Fs.make_dir_all(out_dir) catch {
-        _ => fail EngineError.DecodeFailed { detail: "Cannot create session directory: ${out_dir}" }
+    std.sys.Fs.make_dir_all(session_root) catch {
+        _ => fail EngineError.DecodeFailed { detail: "Cannot create session directory: ${session_root}" }
     }
+    let out_dir = next_fresh_tracks_dir(session_root)
+    let decoded_wav = std.path.join(session_root, "decoded_16k.wav")
 
     std.sync.Shared.with_mutex(status_box) { mut st => st = "Decoding ${name} with ffmpeg..." }
     decode_any_media(cfg.ffmpeg, input_path, decoded_wav)?
@@ -389,8 +491,26 @@ pub fn process_recording(
     load_session(input_path, out_dir, elapsed_ms)?
 }
 
-test "clean input path strips quotes and file urls" {
+/// Reads plain text from the macOS clipboard via `pbpaste` (fallback when clipboard holds a path string).
+pub fn read_clipboard_text() -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/pbpaste")
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { .. } => return .None
+        std.sys.IoError { .. } => return .None
+    }
+    let txt = std.text.from_utf8_slice(out.stdout) catch { std.Malformed { .. } => return .None }
+    let trimmed = txt.trim()
+    if trimmed.is_empty() {
+        .None
+    } else {
+        .Some(trimmed.clone())
+    }
+}
+
+test "clean input path strips quotes, file urls, and percent escapes" {
     assert clean_input_path("  '/tmp/my video.mp4'  ") == "/tmp/my video.mp4"
-    assert clean_input_path("file:///Users/test/clip%201.mov") == "/Users/test/clip 1.mov"
+    assert clean_input_path("file:///Users/test/clip%20%281%29.mov") == "/Users/test/clip (1).mov"
+    assert clean_input_path("file://localhost/Users/test/a%20b.mp4") == "/Users/test/a b.mp4"
+    assert unescape_shell_path("/Users/test/My\\ Video\\ \\(1\\).mov") == "/Users/test/My Video (1).mov"
     assert basename_of("/Users/simon/Movies/demo.mkv") == "demo.mkv"
 }

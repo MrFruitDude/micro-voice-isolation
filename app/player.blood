@@ -20,7 +20,7 @@ pub struct AudioShared {
 pub fn audio_worker_loop(
     shared: std.sync.Shared<std.sync.Mutex<AudioShared>>,
     ffplay_bin: str,
-) needs { std.sys.Process, std.tasks.Tasks } {
+) needs { std.sys.Process, std.tasks.Tasks, std.sys.Clock } {
     let chunk_samples: u64 = 480 // 30 ms at 16 kHz
 
     loop {
@@ -69,10 +69,14 @@ pub fn audio_worker_loop(
             continue
         }
 
+        let play_timer = std.time.Timer.start()
+        let streamed_samples: u64 = 0
+
         loop {
             let chunk: Vec<u8> = []
             let reached_end = false
             let keep_going = false
+            let sent_now: u64 = 0
 
             std.sync.Shared.with_mutex(shared) { mut st =>
                 if st.shutdown || !st.playing || st.total_samples == 0 || st.seek_gen != start_gen {
@@ -94,6 +98,7 @@ pub fn audio_worker_loop(
                         take,
                     )
                     st.playhead += take
+                    sent_now = take
                     keep_going = true
                 }
             }
@@ -115,11 +120,20 @@ pub fn audio_worker_loop(
                 std.sync.Shared.with_mutex(shared) { mut st => st.playing = false }
                 break
             }
-            // Pace slightly below real-time (24 ms for 30 ms audio) so ffplay buffer stays tight (~45 ms).
-            let sl = try { std.tasks.sleep(std.time.millis(24))? }
-            if sl.is_err() {
-                child.abort()
-                return
+
+            // Pace against wall clock with a tiny 40 ms prefill so playhead stays in sync with zero drift.
+            streamed_samples += sent_now
+            let sr64 = if sr == 0u32 { 16000u64 } else { sr.to_u64() }
+            let audio_ms = (streamed_samples * 1000) / sr64
+            let target_ms = if audio_ms > 40 { audio_ms - 40 } else { 0 }
+            let elapsed_ms = play_timer.elapsed_ms()
+            if target_ms > elapsed_ms {
+                let wait_ms = (target_ms - elapsed_ms).to_i64()
+                let sl = try { std.tasks.sleep(std.time.millis(wait_ms))? }
+                if sl.is_err() {
+                    child.abort()
+                    return
+                }
             }
         }
     }

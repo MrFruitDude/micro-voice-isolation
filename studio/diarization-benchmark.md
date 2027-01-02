@@ -1,10 +1,10 @@
 # Micro Studio Diarization & ASR Benchmark (`holdout-01`, Real Meetings, Whisper/WhisperX & Wispr Flow)
 
-**Summary (Baseline → v3 → Micro Studio v4 `95 MB` INT8).** Micro Studio is a **source-separation-first** local Rust pipeline rather than a pure timestamp diarizer. **Micro Studio v4** (`SHA-256: 11fff08dede23f0cfaacaf706f479d86aa569782c47066b3eeb76f07a146323d`, `95 MB` compact INT8 + pure-Rust PLDA/VBx bundle) preserves `12/12` exact counts (`15.77%` strict DER, `13.66%` Whisper cpWER, `91.48%` overlap recall) on `holdout-01` while running **`3.6×` faster** on real meetings (`0.729×` RTF, `18.29%` strict DER, `28.61%` ICSI cpWER vs `43.51%` WhisperX and `92.40%` Whisper) and `5.1–5.7×` faster on AMI-SDM/VoxConverse:
+**Summary (Baseline → v3 → v4 → Micro Studio v5 INT8 Fusion).** Micro Studio is a **source-separation-first** local Rust pipeline rather than a pure timestamp diarizer. **Micro Studio v5** (`SHA-256: 60cc9218e0513bfe6bf375212ab4db953f8e6bdf891ed2c172e2a68f39c7b4b3`) slashes real-meeting strict DER in half to **`9.33%`** (`3/3` exact counts, **`0.25%` confusion**, `0.64×` RTF, `24.32%` ICSI cpWER vs `43.51%` WhisperX and `92.40%` raw Whisper), achieves **`11.21%` Whisper cpWER** (`91.53%` overlap recall, `15.79%` strict DER, `12/12` exact counts, `+16.76 dB` SI-SDR) on `holdout-01`, **`15.06%`** on `AMI-SDM test`, and **`5.07%`** on `VoxConverse test`:
 
-![Micro Studio v4 vs WhisperX and Whisper](../assets/studio-bars.png)
+![Micro Studio v5 vs WhisperX and Whisper](../assets/studio-bars.png)
 
-![Micro Studio v4 scorecard](../assets/studio-scorecard.png)
+![Micro Studio v5 scorecard](../assets/studio-scorecard.png)
 
 **v3 (`327 MB` FP32) reference highlights:**
 

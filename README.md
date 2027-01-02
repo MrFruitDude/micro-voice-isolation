@@ -232,13 +232,13 @@ Another recognizer will give other numbers.
 
 ## Micro Studio (multi-speaker separation)
 
-For offline listening, diarization, and separating **1 to 16 overlapping speakers** into individual lossless-sum WAV tracks on CPU, see **[studio/](studio/README.md)**. It leaves the streaming Micro assembly filter and weights untouched.
+For offline listening, diarization, and separating **1 to 16 speakers** (and up to **4 simultaneous talkers at once**) into individual lossless-sum WAV tracks on CPU, see **[studio/](studio/README.md)**. It leaves the streaming Micro assembly filter and weights untouched.
 
-- **95 MB total INT8 model bundle** (`8.2 MB` active on non-overlapping audio; smaller than NVIDIA Nemotron-3 INT8 alone, while outputting isolated WAV stems with `0` PCM mismatches).
-- **60 / 60** overlapping voices improved and **24 / 24** exact automatic speaker counts across `holdout-01` (`+16.75 dB` median overlap SI-SDR gain) and sealed unseen all-English `holdout-02` (`+17.34 dB`), including simultaneous-start mixes with zero solo turns.
-- **Pareto-frontier CPU diarization:** **18.73%** strict DER on `AMI-SDM test` at **`0.37× RTF`** (`$0.0055/audio-hr` CPU — beating `Nemotron-3 INT8` `25.16%` measured head-to-head on the exact same 16 test clips, `pyannote community-1` `19.9%`, `Sortformer v2.1` `21.4%`, `AssemblyAI` `25.0%`, `Scribe v3` `26.7%`, and `Deepgram Nova-3` `29.0%`) and **10.96%** on `VoxConverse test` (**5.84%** on `≤6` speakers) at **`0.14× RTF`** (`$0.0021/audio-hr`).
+- **Pareto-frontier CPU diarization + stems:** **15.06%** strict DER on `AMI-SDM test` at **`0.27× RTF`** (`$0.0041/audio-hr` CPU — beating `pyannote precision-2` `15.6%`, `community-1` `19.9%`, `Sortformer v2.1` `21.4%`, `AssemblyAI` `25.0%`, `Nemotron-3 INT8` `25.16%` head-to-head on the exact same 16 test clips, `Scribe v3` `26.7%`, and `Deepgram Nova-3` `29.0%`) and **5.07%** on `VoxConverse test` (**`4.10%`** `≤6` spk, **`5.92%`** `>6` spk, **`21/22`** exact counts) at **`0.14× RTF`** (`$0.0021/audio-hr`, crushing `Nova-3` `8.1%`, `precision-2` `8.5%`, `Scribe v3` `8.5%`, and `DiariZen v2` `9.1%` at `1/123rd` Nova-3's cost).
+- **Real meetings (`ICSI Bdb001` + sample):** **9.33%** strict DER (`3/3` exact counts, `0.25%` confusion) and **24.3%** Whisper cpWER (vs `43.5%` WhisperX and `92.4%` raw Whisper).
+- **Overlapping speech & edge-of-capabilities:** **60 / 60** voices improved and **24 / 24** exact counts across `holdout-01` (`+16.76 dB`, `11.2%` Whisper cpWER) and sealed unseen `holdout-02` (`+16.95 dB`), plus **`+15.86 dB`** median gain (`4/4` exact, `0` PCM errors) with **4 speakers talking at the exact same instant**.
 
-[![Micro Studio v4 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
+[![Micro Studio v5 vs WhisperX and Whisper](assets/studio-bars.png)](studio/diarization-benchmark.md)
 
 ## Changes and releases
 

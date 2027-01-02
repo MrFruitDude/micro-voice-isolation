@@ -1,29 +1,34 @@
 # One track per speaker
 
-Micro Studio v4 processes a mono 16 kHz PCM16 WAV offline on CPU. It discovers **1 to 16 speakers** automatically (or uses manual reference clips), writes one aligned WAV per speaker, a lossless-sum `background.wav`, `original.wav`, a standard **`diarization.rttm`** timeline, and an interactive **`listen.html`** mixer for recordings up to five minutes.
+Micro Studio v5 processes a mono 16 kHz PCM16 WAV offline on CPU. It discovers **1 to 16 speakers** automatically (and separates up to **4 simultaneous talkers at once**, even with zero solo turns), writes one aligned WAV per speaker, a lossless-sum `noise.wav`, `original.wav`, a standard **`diarization.rttm`** timeline, and an interactive **`listen.html`** mixer for recordings up to five minutes.
 
-## Compact v4 INT8 setup (`95 MB` total — recommended)
+## Recommended v5 INT8 Fusion setup (`v5-models.sha256`)
 
-Use Rust 1.92+ and a CPU [ONNX Runtime](https://github.com/microsoft/onnxruntime/releases) shared library (API 24+, set `ORT_DYLIB_PATH`). Micro Studio automatically prefers the `95 MB` INT8 + PLDA/VBx model bundle (3.4× smaller than FP32, `8.2 MB` active on non-overlapping recordings, and 5× faster on standard meetings) and falls back seamlessly to FP32 models when INT8 files are absent:
+Use Rust 1.92+ and a CPU [ONNX Runtime](https://github.com/microsoft/onnxruntime/releases) shared library (API 24+, set `ORT_DYLIB_PATH`). Micro Studio automatically uses **Nemotron-3 + pyannote INT8 fusion** when `diar_frontend.onnx` + `diar_step.int8.onnx` are present (with seamless fallback to the `95 MB` PLDA/VBx bundle [`v4-models.sha256`](v4-models.sha256) or original FP32 [`speakers.sha256`](speakers.sha256)):
 
 ```sh
 mkdir -p models
-# 1. INT8 pyannote segmentation (1.5 MB) & WeSpeaker embedding (6.4 MB)
+# 1. Nemotron-3-Diarization INT8 (101 MB, OpenMDW-1.1 — 8-speaker global tracking at 0.003x RTF)
+base=https://huggingface.co/DimQ1/nemotron-3-diarization-onnx/resolve/main/int8
+for f in diar_config.json diar_frontend.onnx diar_step.int8.onnx; do
+  curl -fL "$base/$f" -o "models/$f"
+done
+# 2. INT8 pyannote segmentation (1.5 MB) & WeSpeaker embedding (6.4 MB)
 base=https://huggingface.co/FredrikKarlssonSpeech/pyannote-speaker-diarization-onnx/resolve/0a7a3bf63c16c6718a7411a3e3fe01598fc46550
 curl -fL "$base/segmentation/model_int8.onnx" -o models/segmentation_int8.onnx
 curl -fL "$base/embedding/model_int8.onnx" -o models/embedding_int8.onnx
-# 2. Official PLDA + x-vector transforms (262 KB, CC BY 4.0)
+# 3. Official PLDA + x-vector transforms (262 KB, CC BY 4.0 — automatic >8 speaker fallback up to 16)
 base=https://huggingface.co/grikdotnet/Pyannote-Community-1-PLDA-VBx/resolve/main
 curl -fL "$base/plda.npz" -o models/plda.npz
 curl -fL "$base/xvec_transform.npz" -o models/xvec_transform.npz
-# 3. GTCRN 1-speaker speech extractor (523 KB, MIT)
+# 4. GTCRN 1-speaker speech extractor (523 KB, MIT)
 curl -fL https://raw.githubusercontent.com/Xiaobin-Rong/gtcrn/502ebfab64da7c4a9af78dcb9c6ceef1ebb01c73/stream/onnx_models/gtcrn_simple.onnx -o models/gtcrn_simple.onnx
-# 4. MossFormer2 SS 16k (download FP32 or quantize MatMul/Gemm to QInt8 -> 86 MB zero-loss)
+# 5. MossFormer2 SS 16k (download FP32 or quantize MatMul/Gemm to QInt8 -> 86 MB zero-loss, lazy-loaded ONLY on overlap)
 curl -fL https://huggingface.co/connlark/mossformer2-ss-16k-onnx/resolve/06c4a9c5ef79968986f4ac999347e47f362652f4/mossformer2-ss-16k.onnx -o models/mossformer2-ss-16k.onnx
 cargo build --release --locked
 ```
 
-Optional: dynamically quantize `mossformer2-ss-16k.onnx` MatMul/Gemm layers to `QInt8` (`mossformer2_int8_matmul.onnx`, `86 MB`, `±0.01 dB` zero-loss, `20%` faster) and verify the full `95 MB` bundle against [`v4-models.sha256`](v4-models.sha256).
+Optional: dynamically quantize `mossformer2-ss-16k.onnx` MatMul/Gemm layers to `QInt8` (`mossformer2_int8_matmul.onnx`, `86 MB`, `±0.01 dB` zero-loss, `20%` faster) and verify the full bundle against [`v5-models.sha256`](v5-models.sha256) (or omit Nemotron-3 for the `95 MB` PLDA/VBx bundle in [`v4-models.sha256`](v4-models.sha256)).
 
 ### Original FP32 setup (`speakers.sha256`)
 

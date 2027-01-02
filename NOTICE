@@ -81,6 +81,9 @@ included in this repository; users download and SHA-256-verify them separately:
   (https://huggingface.co/connlark/mossformer2-ss-16k-onnx), Apache 2.0.
 - Scicom CPU Voice Isolator (https://huggingface.co/Scicom-intl/voice-isolator-cpu),
   Apache 2.0.
+- NVIDIA Nemotron-3-Diarization (https://huggingface.co/nvidia/Nemotron-3-Diarization),
+  ONNX INT8 export by DimQ1 (https://huggingface.co/DimQ1/nemotron-3-diarization-onnx),
+  OpenMDW-1.1 (attribution to NVIDIA).
 - pyannote segmentation & WeSpeaker embedding ONNX conversions by Fredrik
   Karlsson Speech (https://huggingface.co/FredrikKarlssonSpeech/pyannote-speaker-diarization-onnx),
   CC BY 4.0, and BUT Speech@FIT / Community-1 PLDA + x-vector transforms

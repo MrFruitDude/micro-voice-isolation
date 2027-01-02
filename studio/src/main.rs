@@ -1,6 +1,7 @@
 mod diarize;
 mod discover;
 mod master;
+mod nemotron;
 mod separate;
 mod speakers;
 mod unmix;

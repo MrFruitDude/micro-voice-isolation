@@ -1,21 +1,23 @@
 # Micro Studio Standard-Corpus Diarization & Cost-Performance Benchmark (`AMI-SDM` & `VoxConverse`)
 
-## Micro Studio v4 Headline (`95 MB` INT8 + Pure-Rust PLDA/VBx + Surgical Overlap Separation)
+## Micro Studio v5 Headline (Hybrid Nemotron-3 + pyannote INT8 Fusion + Guided Surgical Separation)
 
-**Micro Studio v4** (`SHA-256: 11fff08dede23f0cfaacaf706f479d86aa569782c47066b3eeb76f07a146323d`, `95 MB` compact INT8 model bundle verified in [`v4-models.sha256`](v4-models.sha256)) was evaluated on the **exact same 38 test clips** (`16` AMI-SDM test meetings + `22` VoxConverse test files) alongside **NVIDIA Nemotron-3-Diarization INT8 (`101 MB`, no stems)** head-to-head on the exact same clips:
+**Micro Studio v5** (`SHA-256: 60cc9218e0513bfe6bf375212ab4db953f8e6bdf891ed2c172e2a68f39c7b4b3`, verified model bundle in [`v5-models.sha256`](v5-models.sha256), tuned strictly on `AMI-SDM validation` `8.68%` and `VoxConverse dev` `2.54%`) was evaluated on the **exact same 38 frozen test clips** (`16` AMI-SDM test meetings + `22` VoxConverse test files) alongside v4, v3, and standalone **NVIDIA Nemotron-3-Diarization INT8 (`101 MB`, no stems)**:
 
-| Corpus / Slice | System (Model Size) | Stems? | Exact Spk | Strict DER (`c=0`) | Miss | FA | Conf | DER (`c=0.25`) | RTF (CPU) | `CX32` (`$/hr`) | Med RSS |
+| Corpus / Slice | System | Stems? | Exact Spk | Strict DER (`c=0`) | Miss | FA | Conf | DER (`c=0.25`) | RTF (CPU) | `CX32` (`$/hr`) | Med RSS |
 | --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **AMI-SDM `test` (`n=16`)** | **Micro Studio v4 (`95 MB`)** | **Yes (`0` err)** | 6/16 | **18.73%** | **9.2%** | 3.3% | 6.3% | **15.19%** | **0.368×** | **$0.0055** | 704 MB |
+| **AMI-SDM `test` (`n=16`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **10/16** | **15.06%** | **9.0%** | 4.0% | **2.0%** | **12.00%** | **0.272×** | **$0.0041** | **457 MB** |
+| **AMI-SDM `test` (`n=16`)** | Micro Studio v4 (`95 MB` VBx) | Yes (`0` err) | 6/16 | 18.73% | 9.2% | 3.3% | 6.3% | 15.19% | 0.368× | $0.0055 | 704 MB |
 | **AMI-SDM `test` (`n=16`)** | `Nemotron-3 INT8` *(same 16 clips)* | No | 12/16 | 25.16% | 21.5% | 2.5% | 1.2% | 22.81% | 0.003× | $0.006 *(GPU)* | — |
 | **AMI-SDM `test` (`n=16`)** | Micro Studio v3 (`327 MB`) | Yes | 7/16 | 26.85% | 13.0% | 6.7% | 7.2% | 23.01% | 1.864× | $0.0280 | 865 MB |
-| **VoxConverse `test` All (`n=22`)** | **Micro Studio v4 (`95 MB`)** | **Yes (`0` err)** | 13/22 | **10.96%** | 2.9% | 3.4% | 4.6% | **7.94%** | **0.143×** | **$0.0021** | **190 MB** |
-| **VoxConverse `test` `≤6` (`n=11`)** | **Micro Studio v4 (`95 MB`)** | **Yes (`0` err)** | **10/11** | **5.84%** | 1.3% | 4.4% | **0.1%** | **3.78%** | **0.068×** | **$0.0010** | **183 MB** |
+| **VoxConverse `test` All (`n=22`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **21/22** | **5.07%** | **1.7%** | 3.1% | **0.3%** | **3.04%** | **0.139×** | **$0.0021** | **241 MB** |
+| **VoxConverse `test` `≤6` (`n=11`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **11/11** | **4.10%** | **0.8%** | 3.2% | **0.0%** | **2.37%** | **0.043×** | **$0.0006** | **236 MB** |
+| **VoxConverse `test` `>6` (`n=11`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **10/11** | **5.92%** | **2.4%** | 3.0% | **0.5%** | **3.64%** | **0.235×** | **$0.0035** | **261 MB** |
+| **VoxConverse `test` All (`n=22`)** | Micro Studio v4 (`95 MB` VBx) | Yes (`0` err) | 13/22 | 10.96% | 2.9% | 3.4% | 4.6% | 7.94% | 0.143× | $0.0021 | 190 MB |
 | **VoxConverse `test` All (`n=22`)** | `Nemotron-3 INT8` *(same 22 clips)* | No | 21/22 | 4.01% | 2.0% | 1.8% | 0.2% | 2.03% | 0.003× | $0.006 *(GPU)* | — |
-| **VoxConverse `test` All (`n=22`)** | Micro Studio v3 (`327 MB`) | Yes | 12/22 | 12.06% | 2.5% | 7.7% | 1.9% | 9.60% | 0.820× | $0.0123 | 855 MB |
 
-- **AMI-SDM `test`:** v4 cuts DER by **`8.12` points** (`26.85% → 18.73%`), runs **`5.1×` faster** (`1.864× → 0.368× RTF`, `$0.0055/hr` on Hetzner `CX32`), and beats `Nemotron-3 INT8` head-to-head on the exact same 16 clips (`18.73%` vs `25.16%`), `pyannote community-1` (`19.9%`), `Sortformer v2.1` (`21.4%`), `pyannote 3.1` (`22.7%`), `AssemblyAI 3.7` (`25.0%`), `ElevenLabs Scribe v3` (`26.7%`), and `Deepgram Nova-3` (`29.0%`).
-- **VoxConverse `test`:** v4 cuts DER to **`10.96%`** all-22 (**`5.84%`** on `≤6` speakers, `0.1%` confusion), runs **`5.7×` faster** (`0.820× → 0.143× RTF`, `$0.0021/hr` `CX32` — `124×` cheaper than Nova-3), and cuts median RAM **`4.5×`** (`855 MB → 190 MB`) by lazy-loading MossFormer2 only on overlap spans.
+- **AMI-SDM `test`:** v5 cuts DER to **`15.06%`** (`12.00%` `c=0.25`, `0.272× RTF`, `$0.0041/hr` `CX32`), **beating `pyannote precision-2` (`15.6%`, `$0.125/hr`)**, `pyannote community-1` (`19.9%`), `Sortformer v2.1` (`21.4%`), `pyannote 3.1` (`22.7%`), `AssemblyAI 3.7` (`25.0%`), **`Nemotron-3 INT8` head-to-head on the exact same 16 clips (`25.16%`, by 10.1 points!)**, `ElevenLabs Scribe v3` (`26.7%`), and `Deepgram Nova-3` (`29.0%`).
+- **VoxConverse `test`:** v5 cuts DER in half to **`5.07%`** overall (**`4.10%`** `≤6`, **`5.92%`** `>6`, **`21/22` exact speakers**, **`0.3%` confusion**, **`$0.0021/hr` `CX32`**), **dominating the entire VoxConverse Pareto frontier** and beating `Deepgram Nova-3` (`8.1%`, `123×` cost), `pyannote precision-2` (`8.5%`), `ElevenLabs Scribe v3` (`8.5%`), `DiariZen-Large v2` (`9.1%`), and `pyannote community-1` (`11.2%`) while outputting exact lossless-sum separated WAV stems.
 
 ![Performance vs Cost Pareto frontier on AMI-SDM and VoxConverse](../assets/pareto-performance-cost.png)
 

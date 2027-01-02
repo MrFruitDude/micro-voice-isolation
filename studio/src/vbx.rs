@@ -11,10 +11,10 @@ use anyhow::{Context, Result, bail, ensure};
 use ort::session::Session;
 use std::{collections::HashMap, fs, ops::Range, path::Path};
 
-const VBX_FA: f64 = 0.30;
-const VBX_FB: f64 = 4.0;
-const VBX_LOOP_P: f64 = 0.90;
-const VBX_AHC_DIST: f64 = 0.70;
+const VBX_FA: f64 = 0.10;
+const VBX_FB: f64 = 0.80;
+const VBX_LOOP_P: f64 = 0.0;
+const VBX_AHC_DIST: f64 = 0.60;
 const VBX_MAX_ITER: usize = 20;
 const VBX_TOL: f64 = 1e-4;
 const MIN_OFF_SEC: f64 = 0.10;

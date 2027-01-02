@@ -1216,14 +1216,6 @@ fn covered_by_existing(range: &Range<usize>, frags: &[Fragment]) -> bool {
     })
 }
 
-pub(crate) fn discover(env: &Environment, models: &Path, audio: &[f32]) -> Result<Discovered> {
-    let seg_path = resolve_model(models, "segmentation_int8.onnx", "segmentation.onnx");
-    let mut detector = session(env, &seg_path).context("loading segmentation")?;
-    let timeline = MixTimeline::analyze(&mut detector, audio)?;
-    let encoder = Encoder::new(env, models)?;
-    discover_with_sessions(env, models, audio, detector, encoder, timeline)
-}
-
 pub(crate) fn discover_with_sessions(
     env: &Environment,
     models: &Path,

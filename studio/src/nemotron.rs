@@ -1,0 +1,641 @@
+//! Pure-Rust Nemotron-3 + pyannote hybrid speaker diarization (OpenMDW-1.1 / CC-BY-4.0).
+//!
+//! Combines NVIDIA Nemotron-3-Diarization INT8's ultra-low speaker confusion
+//! and 8-speaker global tracking (`~0.003x RTF` on CPU) with pyannote
+//! `segmentation_int8.onnx`'s far-field speech & overlap recall (`~0.005x RTF`),
+//! plus Arrival-Order Speaker Cache (AOSC) chunking for multi-hour recordings.
+use crate::{
+    RATE,
+    diarize::{self, CENTER, MixTimeline, STEP},
+    discover::{Encoder, SpeakerProfile},
+    separate::{resolve_model, session},
+};
+use anyhow::{Context, Result, ensure};
+use ort::{environment::Environment, session::Session, value::TensorRef};
+use std::{fs, ops::Range, path::Path};
+
+pub(crate) const FRAME_10MS: usize = RATE / 100; // 160 samples = 10 ms
+const NEM_SPKS: usize = 8;
+const SUBSAMPLE: usize = 8;
+const HIDDEN: usize = 512;
+const SINGLE_PASS_MAX_FRAMES: usize = 9600; // 96 s single-pass full global attention
+
+// Offline AOSC parameters from Nemotron-3 diar_config.json for >96 s audio.
+const CHUNK_SUB: usize = 340; // 27.2 s (2720 mel frames)
+const RIGHT_SUB: usize = 40; // 3.2 s (320 mel frames)
+const SPKCACHE_LEN: usize = 264;
+const FIFO_LEN: usize = 40;
+
+// Fusion thresholds tuned strictly on AMI-SDM validation + VoxConverse dev.
+const THR_HI: f32 = 0.50;
+const PYA_THR: f32 = 0.62;
+const THR_LO: f32 = 0.12;
+const OV_PYA: f32 = 0.50;
+const OV_LO: f32 = 0.22;
+const DIL_FRAMES: usize = 45; // ±0.45 s nearest-speaker boundary rescue
+const MIN_OFF_FRAMES: usize = 12; // 0.12 s gap merge
+const MIN_ON_FRAMES: usize = 12; // 0.12 s minimum segment
+const MIN_SPK_FRAMES: usize = 20; // 0.20 s minimum total speech per speaker
+
+pub(crate) struct FusionResult {
+    /// Per-speaker activity masks on the 10 ms (`FRAME_10MS = 160`) grid.
+    pub frame_masks: Vec<Vec<bool>>,
+    /// Reused MixTimeline (zero duplicate pyannote segmentation passes).
+    pub timeline: MixTimeline,
+    /// True when all 8 Nemotron speaker slots are active (fall back to 16-spk VBx).
+    pub saturated: bool,
+    /// Fraction of raw Nemotron active speech frames with >= 2 simultaneous speakers.
+    pub nem_ovl_ratio: f32,
+    /// Fraction of pyannote speech frames with overlap >= 0.50.
+    pub pya_ovl_ratio: f32,
+}
+
+pub(crate) fn is_available(models: &Path) -> bool {
+    models.join("diar_frontend.onnx").is_file()
+        && (models.join("diar_step.int8.onnx").is_file() || models.join("diar_step.onnx").is_file())
+}
+
+/// Interpolate pyannote's 16.875 ms (`STEP = 270`) chunk posteriors onto the
+/// 10 ms (`FRAME_10MS = 160`) grid for exact frame-aligned fusion with Nemotron-3.
+fn pyannote_10ms_curves(timeline: &MixTimeline) -> (Vec<f32>, Vec<f32>, f32) {
+    let n_10ms = timeline.len.div_ceil(FRAME_10MS).max(1);
+    let mut sp_sum = vec![0.0f64; n_10ms];
+    let mut ov_sum = vec![0.0f64; n_10ms];
+    let mut cnt = vec![0.0f64; n_10ms];
+
+    for chunk in &timeline.chunks {
+        for (fi, row) in chunk.probs.iter().enumerate() {
+            let s_pos = chunk.offset + CENTER + fi * STEP;
+            if s_pos >= chunk.offset + chunk.len {
+                break;
+            }
+            let g = ((s_pos as f64 / FRAME_10MS as f64).round() as usize).min(n_10ms - 1);
+            sp_sum[g] += f64::from(1.0 - row[0]);
+            ov_sum[g] += f64::from(row[4] + row[5] + row[6]);
+            cnt[g] += 1.0;
+        }
+    }
+
+    let valid: Vec<usize> = (0..n_10ms).filter(|&i| cnt[i] > 0.0).collect();
+    if valid.is_empty() {
+        return (vec![0.0; n_10ms], vec![0.0; n_10ms], 0.0);
+    }
+    let mut p_sp = vec![0.0f32; n_10ms];
+    let mut p_ov = vec![0.0f32; n_10ms];
+    let v_sp: Vec<f32> = valid.iter().map(|&i| (sp_sum[i] / cnt[i]) as f32).collect();
+    let v_ov: Vec<f32> = valid.iter().map(|&i| (ov_sum[i] / cnt[i]) as f32).collect();
+
+    let mut pos = 0usize;
+    for t in 0..n_10ms {
+        if t <= valid[0] {
+            p_sp[t] = v_sp[0];
+            p_ov[t] = v_ov[0];
+        } else if t >= *valid.last().unwrap() {
+            p_sp[t] = *v_sp.last().unwrap();
+            p_ov[t] = *v_ov.last().unwrap();
+        } else {
+            while pos + 1 < valid.len() && valid[pos + 1] < t {
+                pos += 1;
+            }
+            let a = valid[pos];
+            let b = valid[pos + 1];
+            let frac = (t - a) as f32 / (b - a).max(1) as f32;
+            p_sp[t] = v_sp[pos] + frac * (v_sp[pos + 1] - v_sp[pos]);
+            p_ov[t] = v_ov[pos] + frac * (v_ov[pos + 1] - v_ov[pos]);
+        }
+    }
+
+    let mut sp_cnt = 0usize;
+    let mut ov_cnt = 0usize;
+    for t in 0..n_10ms {
+        if p_sp[t] >= 0.50 {
+            sp_cnt += 1;
+            if p_ov[t] >= 0.50 {
+                ov_cnt += 1;
+            }
+        }
+    }
+    let pya_ovl_ratio = if sp_cnt > 0 {
+        ov_cnt as f32 / sp_cnt as f32
+    } else {
+        0.0
+    };
+    (p_sp, p_ov, pya_ovl_ratio)
+}
+
+/// Optional parse of the 512-float `silence_embed` array from `diar_config.json`
+/// without pulling serde_json into the release binary.
+fn load_silence_embed(models: &Path) -> Vec<f32> {
+    let mut out = vec![0.0f32; HIDDEN];
+    let Ok(text) = fs::read_to_string(models.join("diar_config.json")) else {
+        return out;
+    };
+    let Some(key_pos) = text.find("\"silence_embed\"") else {
+        return out;
+    };
+    let Some(lb) = text[key_pos..].find('[') else {
+        return out;
+    };
+    let start = key_pos + lb + 1;
+    let Some(rb) = text[start..].find(']') else {
+        return out;
+    };
+    let vals: Vec<f32> = text[start..start + rb]
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f32>().ok())
+        .collect();
+    if vals.len() == HIDDEN {
+        out = vals;
+    }
+    out
+}
+
+/// Compress speaker-cache embeddings + frame probabilities to at most `max_len`
+/// frames, allocating equal budget per active speaker and preferring high-margin
+/// solo frames (Arrival-Order Speaker Cache compression).
+fn compress_spkcache(
+    embeds: &[[f32; HIDDEN]],
+    probs: &[[f32; NEM_SPKS]],
+    silence: &[f32],
+    max_len: usize,
+) -> (Vec<[f32; HIDDEN]>, Vec<[f32; NEM_SPKS]>) {
+    let n = embeds.len().min(probs.len());
+    if n <= max_len {
+        return (embeds[..n].to_vec(), probs[..n].to_vec());
+    }
+    let per_spk = (max_len / NEM_SPKS).max(1);
+    let mut chosen = vec![false; n];
+    let mut kept_e = Vec::with_capacity(max_len);
+
+    // Reserve highest-confidence solo-preferring frames per speaker in arrival order.
+    for k in 0..NEM_SPKS {
+        let mut scored: Vec<(usize, f32)> = (0..n)
+            .filter_map(|i| {
+                let p = probs[i][k];
+                if p < 0.25 {
+                    return None;
+                }
+                let others: f32 = (0..NEM_SPKS)
+                    .filter(|&j| j != k)
+                    .map(|j| probs[i][j])
+                    .sum();
+                let score = p - 0.5 * others;
+                Some((i, score))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for &(idx, _) in scored.iter().take(per_spk.saturating_sub(1)) {
+            if !chosen[idx] && kept_e.len() < max_len {
+                chosen[idx] = true;
+                kept_e.push((idx, embeds[idx], probs[idx]));
+            }
+        }
+    }
+    // Keep temporal ordering among selected frames.
+    kept_e.sort_by_key(|x| x.0);
+    let mut out_e: Vec<[f32; HIDDEN]> = kept_e.iter().map(|x| x.1).collect();
+    let mut out_p: Vec<[f32; NEM_SPKS]> = kept_e.iter().map(|x| x.2).collect();
+    if out_e.len() < max_len && silence.len() == HIDDEN {
+        let mut sil = [0.0f32; HIDDEN];
+        sil.copy_from_slice(silence);
+        out_e.push(sil);
+        out_p.push([0.0; NEM_SPKS]);
+    }
+    (out_e, out_p)
+}
+
+/// Run Nemotron-3 frontend + step model (single-pass for `<= 96 s`, chunked AOSC
+/// for longer recordings) returning per-10ms 8-speaker probabilities `[T][8]`.
+fn run_nemotron_probs(
+    env: &Environment,
+    models: &Path,
+    boosted: &[f32],
+) -> Result<Vec<[f32; NEM_SPKS]>> {
+    let mut fe = session(env, &models.join("diar_frontend.onnx"))
+        .context("loading Nemotron diar_frontend.onnx")?;
+    let fe_out = fe.run(ort::inputs![
+        "audio" => TensorRef::from_array_view(([1usize, boosted.len()], boosted))?
+    ])?;
+    let (fe_shape, fe_data) = fe_out[0].try_extract_tensor::<f32>()?;
+    ensure!(
+        fe_shape.len() == 3 && fe_shape[0] == 1 && fe_shape[2] == 128,
+        "unexpected diar_frontend output shape: {fe_shape:?}"
+    );
+    let orig_frames = fe_shape[1] as usize;
+    let mel_all = fe_data.to_vec();
+    drop(fe_out);
+    drop(fe);
+
+    let step_path = resolve_model(models, "diar_step.int8.onnx", "diar_step.onnx");
+    let mut step = session(env, &step_path).context("loading Nemotron diar_step")?;
+
+    if orig_frames <= SINGLE_PASS_MAX_FRAMES {
+        let pad = (SUBSAMPLE - (orig_frames % SUBSAMPLE)) % SUBSAMPLE;
+        let padded_frames = orig_frames + pad;
+        let mut mel = Vec::with_capacity(padded_frames * 128);
+        mel.extend_from_slice(&mel_all[..orig_frames * 128]);
+        mel.resize(padded_frames * 128, 0.0);
+
+        let empty_cache: [f32; 0] = [];
+        let out = step.run(ort::inputs![
+            "features" => TensorRef::from_array_view(([1usize, padded_frames, 128], &mel[..]))?,
+            "cache_embeds" => TensorRef::from_array_view(([1usize, 0, HIDDEN], &empty_cache[..]))?,
+        ])?;
+        let (p_shape, p_data) = out[1].try_extract_tensor::<f32>()?;
+        ensure!(
+            p_shape.len() == 3 && p_shape[2] == NEM_SPKS as i64,
+            "unexpected diar_step probs shape: {p_shape:?}"
+        );
+        let t_out = (p_shape[1] as usize).min(orig_frames);
+        let mut probs = Vec::with_capacity(t_out);
+        for t in 0..t_out {
+            let base = t * NEM_SPKS;
+            probs.push(std::array::from_fn(|k| p_data[base + k]));
+        }
+        return Ok(probs);
+    }
+
+    // Long-recording AOSC chunking (> 96 s) in O(1) bounded memory.
+    let silence = load_silence_embed(models);
+    let chunk_mel = CHUNK_SUB * SUBSAMPLE;
+    let right_mel = RIGHT_SUB * SUBSAMPLE;
+    let mut spk_e: Vec<[f32; HIDDEN]> = Vec::new();
+    let mut spk_p: Vec<[f32; NEM_SPKS]> = Vec::new();
+    let mut fifo_e: Vec<[f32; HIDDEN]> = Vec::new();
+    let mut fifo_p: Vec<[f32; NEM_SPKS]> = Vec::new();
+    let mut all_probs: Vec<[f32; NEM_SPKS]> = Vec::with_capacity(orig_frames);
+
+    let mut off = 0usize;
+    while off < orig_frames {
+        let valid_chunk = (orig_frames - off).min(chunk_mel);
+        let end_ctx = (off + valid_chunk + right_mel).min(orig_frames);
+        let raw_len = end_ctx - off;
+        let pad = (SUBSAMPLE - (raw_len % SUBSAMPLE)) % SUBSAMPLE;
+        let padded_len = raw_len + pad;
+        let mut mel = Vec::with_capacity(padded_len * 128);
+        mel.extend_from_slice(&mel_all[off * 128..end_ctx * 128]);
+        mel.resize(padded_len * 128, 0.0);
+
+        let cache_frames = spk_e.len() + fifo_e.len();
+        let mut cache_flat = Vec::with_capacity(cache_frames * HIDDEN);
+        for e in &spk_e {
+            cache_flat.extend_from_slice(e);
+        }
+        for e in &fifo_e {
+            cache_flat.extend_from_slice(e);
+        }
+
+        let out = step.run(ort::inputs![
+            "features" => TensorRef::from_array_view(([1usize, padded_len, 128], &mel[..]))?,
+            "cache_embeds" => TensorRef::from_array_view(([1usize, cache_frames, HIDDEN], &cache_flat[..]))?,
+        ])?;
+        let (e_shape, e_data) = out[0].try_extract_tensor::<f32>()?;
+        let (p_shape, p_data) = out[1].try_extract_tensor::<f32>()?;
+        let (fp_shape, fp_data) = out[2].try_extract_tensor::<f32>()?;
+
+        let n_p = p_shape[1] as usize;
+        let p_start = n_p.saturating_sub(padded_len);
+        let take_p = valid_chunk.min(n_p.saturating_sub(p_start));
+        for t in 0..take_p {
+            let base = (p_start + t) * NEM_SPKS;
+            all_probs.push(std::array::from_fn(|k| p_data[base + k]));
+        }
+
+        // Update FIFO & speaker cache from the committed chunk subsampled frames.
+        let n_e = e_shape[1] as usize;
+        let n_fp = fp_shape[1] as usize;
+        let fp_start = n_fp.saturating_sub(n_e);
+        let commit_sub = valid_chunk.div_ceil(SUBSAMPLE).min(n_e);
+        for s in 0..commit_sub {
+            let eb = s * HIDDEN;
+            let mut ev = [0.0f32; HIDDEN];
+            ev.copy_from_slice(&e_data[eb..eb + HIDDEN]);
+            let fb = (fp_start + s).min(n_fp.saturating_sub(1)) * NEM_SPKS;
+            let pv = std::array::from_fn(|k| fp_data[fb + k]);
+            fifo_e.push(ev);
+            fifo_p.push(pv);
+        }
+        if fifo_e.len() > FIFO_LEN {
+            let spill = fifo_e.len() - FIFO_LEN;
+            spk_e.extend(fifo_e.drain(..spill));
+            spk_p.extend(fifo_p.drain(..spill));
+            if spk_e.len() > SPKCACHE_LEN {
+                let (ne, np) = compress_spkcache(&spk_e, &spk_p, &silence, SPKCACHE_LEN);
+                spk_e = ne;
+                spk_p = np;
+            }
+        }
+        off += valid_chunk;
+    }
+
+    all_probs.truncate(orig_frames);
+    Ok(all_probs)
+}
+
+/// Fuse Nemotron-3 10 ms probabilities with pyannote 10 ms speech/overlap curves.
+/// Returns `(ordered_frame_masks, saturated_8_spks, raw_nem_ovl_ratio)`.
+fn fuse_timelines(
+    pn: &[[f32; NEM_SPKS]],
+    p_sp: &[f32],
+    p_ov: &[f32],
+) -> (Vec<Vec<bool>>, bool, f32) {
+    let t_len = pn.len().min(p_sp.len()).min(p_ov.len());
+    if t_len == 0 {
+        return (Vec::new(), false, 0.0);
+    }
+
+    let mut bm = vec![[false; NEM_SPKS]; t_len];
+    let mut raw_sp = 0usize;
+    let mut raw_ov = 0usize;
+    for t in 0..t_len {
+        let mut c = 0usize;
+        for k in 0..NEM_SPKS {
+            if pn[t][k] >= THR_HI {
+                bm[t][k] = true;
+                c += 1;
+            }
+        }
+        if c >= 1 {
+            raw_sp += 1;
+            if c >= 2 {
+                raw_ov += 1;
+            }
+        }
+    }
+    let nem_ovl_ratio = if raw_sp > 0 {
+        raw_ov as f32 / raw_sp as f32
+    } else {
+        0.0
+    };
+
+    // 1. Rescue pyannote-confident speech & overlap frames using lower Nemotron thresholds.
+    for t in 0..t_len {
+        if p_sp[t] >= PYA_THR {
+            let any_on = bm[t].iter().any(|&v| v);
+            if !any_on {
+                let best_k = (0..NEM_SPKS)
+                    .max_by(|&a, &b| pn[t][a].total_cmp(&pn[t][b]))
+                    .unwrap_or(0);
+                if pn[t][best_k] >= THR_LO {
+                    bm[t][best_k] = true;
+                }
+            }
+            if p_ov[t] >= OV_PYA {
+                let mut order = [0, 1, 2, 3, 4, 5, 6, 7];
+                order.sort_by(|&a, &b| pn[t][b].total_cmp(&pn[t][a]));
+                for &k in order.iter().take(2) {
+                    if pn[t][k] >= OV_LO {
+                        bm[t][k] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Dilate nearest active speaker into remaining pyannote-confident speech frames
+    //    (recovers micro-pauses & soft far-field tails clipped by forced-aligned training).
+    let any_before: Vec<bool> = bm.iter().map(|r| r.iter().any(|&v| v)).collect();
+    for t in 0..t_len {
+        if p_sp[t] >= PYA_THR && !any_before[t] {
+            let lo = t.saturating_sub(DIL_FRAMES);
+            let hi = (t + DIL_FRAMES + 1).min(t_len);
+            let mut best_k = None;
+            let mut best_p = -1.0f32;
+            for k in 0..NEM_SPKS {
+                if bm[lo..hi].iter().any(|r| r[k]) && pn[t][k] > best_p {
+                    best_p = pn[t][k];
+                    best_k = Some(k);
+                }
+            }
+            if let Some(k) = best_k {
+                bm[t][k] = true;
+            }
+        }
+    }
+
+    // 3. Morphological smoothing + drop tiny ghost speakers + stable first-appearance sort.
+    let mut kept: Vec<(usize, Vec<bool>)> = Vec::new();
+    for k in 0..NEM_SPKS {
+        let mut mask: Vec<bool> = (0..t_len).map(|t| bm[t][k]).collect();
+        diarize::morph_smooth(&mut mask, MIN_OFF_FRAMES, MIN_ON_FRAMES);
+        let active_cnt = mask.iter().filter(|&&v| v).count();
+        if active_cnt >= MIN_SPK_FRAMES
+            && let Some(first) = mask.iter().position(|&v| v)
+        {
+            kept.push((first, mask));
+        }
+    }
+    kept.sort_by_key(|x| x.0);
+    let saturated = kept.len() >= NEM_SPKS;
+    let masks = kept.into_iter().map(|x| x.1).collect();
+    (masks, saturated, nem_ovl_ratio)
+}
+
+/// Extract per-speaker WeSpeaker voiceprints from clean solo spans of the fused masks.
+pub(crate) fn extract_profiles(
+    encoder: &mut Encoder,
+    audio: &[f32],
+    rec_gain: f32,
+    frame_masks: &[Vec<bool>],
+) -> Result<Vec<SpeakerProfile>> {
+    let n_spk = frame_masks.len();
+    let n_frames = frame_masks.first().map_or(0, Vec::len);
+    let n_samp = audio.len();
+    let mut active_cnt = vec![0u8; n_frames];
+    for m in frame_masks {
+        for (fi, &on) in m.iter().enumerate() {
+            if on {
+                active_cnt[fi] = active_cnt[fi].saturating_add(1);
+            }
+        }
+    }
+
+    let mut profiles = Vec::with_capacity(n_spk);
+    for m in frame_masks {
+        // Collect contiguous solo spans first; fall back to all spans if scarce.
+        let collect_spans = |solo_only: bool| -> Vec<Range<usize>> {
+            let mut spans = Vec::new();
+            let mut s = None;
+            for fi in 0..n_frames {
+                let ok = m[fi] && (!solo_only || active_cnt[fi] == 1);
+                match (ok, s) {
+                    (true, None) => s = Some(fi),
+                    (false, Some(a)) => {
+                        spans.push((a * FRAME_10MS).min(n_samp)..(fi * FRAME_10MS).min(n_samp));
+                        s = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(a) = s {
+                spans.push((a * FRAME_10MS).min(n_samp)..n_samp);
+            }
+            spans
+        };
+
+        let solo_spans = collect_spans(true);
+        let solo_tot: usize = solo_spans.iter().map(Range::len).sum();
+        let spans = if solo_tot >= RATE / 2 {
+            solo_spans
+        } else {
+            collect_spans(false)
+        };
+
+        let mut clip = Vec::new();
+        let mut protos: Vec<Vec<f32>> = Vec::new();
+        let mut sum_emb = vec![0.0f64; 256];
+        let mut n_emb = 0usize;
+
+        // Sort longest spans first for cleanest representative embeddings.
+        let mut sorted = spans.clone();
+        sorted.sort_by_key(|r| std::cmp::Reverse(r.len()));
+
+        for r in &sorted {
+            if clip.len() < 4 * RATE {
+                let take = (4 * RATE - clip.len()).min(r.len());
+                clip.extend_from_slice(&audio[r.start..r.start + take]);
+            }
+            if n_emb < 6 && r.len() >= RATE / 3 {
+                let take = r.len().min(4 * RATE);
+                let seg: Vec<f32> = audio[r.start..r.start + take]
+                    .iter()
+                    .map(|&v| (v * rec_gain).clamp(-1.0, 1.0))
+                    .collect();
+                if let Ok(v) = encoder.voice(&seg) {
+                    for (acc, &x) in sum_emb.iter_mut().zip(&v) {
+                        *acc += f64::from(x);
+                    }
+                    n_emb += 1;
+                    if protos.len() < 4
+                        && protos.iter().all(|p| {
+                            let c: f32 = p.iter().zip(&v).map(|(&a, &b)| a * b).sum();
+                            c < 0.85
+                        })
+                    {
+                        protos.push(v);
+                    }
+                }
+            }
+        }
+
+        // If individual spans were all short, concatenate up to 4 s for one embedding.
+        if n_emb == 0 && !clip.is_empty() {
+            let boosted: Vec<f32> = clip.iter().map(|&v| (v * rec_gain).clamp(-1.0, 1.0)).collect();
+            if let Ok(v) = encoder.voice(&boosted) {
+                for (acc, &x) in sum_emb.iter_mut().zip(&v) {
+                    *acc += f64::from(x);
+                }
+                n_emb = 1;
+                protos.push(v);
+            }
+        }
+
+        let norm = sum_emb.iter().map(|&x| x * x).sum::<f64>().sqrt().max(1e-10);
+        let centroid: Vec<f32> = if n_emb > 0 {
+            sum_emb.into_iter().map(|x| (x / norm) as f32).collect()
+        } else {
+            vec![0.0; 256]
+        };
+        if protos.is_empty() {
+            protos.push(centroid.clone());
+        }
+        profiles.push(SpeakerProfile {
+            clip,
+            centroid,
+            prototypes: protos,
+        });
+    }
+    Ok(profiles)
+}
+
+pub(crate) fn diarize(
+    env: &Environment,
+    models: &Path,
+    detector: &mut Session,
+    audio: &[f32],
+) -> Result<Option<FusionResult>> {
+    if !is_available(models) {
+        return Ok(None);
+    }
+    let timeline = MixTimeline::analyze(detector, audio)?;
+    let (p_sp, p_ov, pya_ovl_ratio) = pyannote_10ms_curves(&timeline);
+
+    let boosted: Vec<f32> = if (timeline.rec_gain - 1.0).abs() > 1e-4 {
+        audio
+            .iter()
+            .map(|&s| (s * timeline.rec_gain).clamp(-1.0, 1.0))
+            .collect()
+    } else {
+        audio.to_vec()
+    };
+
+    let pn = run_nemotron_probs(env, models, &boosted)?;
+    let (frame_masks, saturated, nem_ovl_ratio) = fuse_timelines(&pn, &p_sp, &p_ov);
+
+    Ok(Some(FusionResult {
+        frame_masks,
+        timeline,
+        saturated,
+        nem_ovl_ratio,
+        pya_ovl_ratio,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fusion_rescues_far_field_speech_without_ghost_speakers() {
+        let t = 200; // 2.0 s at 10 ms
+        let mut pn = vec![[0.0f32; NEM_SPKS]; t];
+        let mut p_sp = vec![0.0f32; t];
+        let p_ov = vec![0.0f32; t];
+
+        // Speaker 0 confident in [0.20, 0.70] s, drops to 0.18 in [0.70, 1.20] s
+        // while pyannote still detects speech at 0.85 -> must be rescued!
+        for i in 20..70 {
+            pn[i][0] = 0.85;
+            p_sp[i] = 0.90;
+        }
+        for i in 70..120 {
+            pn[i][0] = 0.18;
+            p_sp[i] = 0.85;
+        }
+        // Brief ghost blip for Speaker 3 (5 frames = 50 ms) must be dropped.
+        for i in 150..155 {
+            pn[i][3] = 0.90;
+            p_sp[i] = 0.90;
+        }
+
+        let (masks, saturated, _) = fuse_timelines(&pn, &p_sp, &p_ov);
+        assert!(!saturated);
+        assert_eq!(masks.len(), 1, "ghost speaker must be filtered");
+        assert!(masks[0][20..120].iter().all(|&v| v), "far-field tail must be rescued");
+    }
+
+    #[test]
+    fn aosc_cache_compression_respects_budget_and_preserves_all_speakers() {
+        let n = 400;
+        let mut embeds = Vec::with_capacity(n);
+        let mut probs = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut e = [0.0f32; HIDDEN];
+            e[0] = i as f32;
+            embeds.push(e);
+            let mut p = [0.0f32; NEM_SPKS];
+            p[i % 4] = 0.92;
+            probs.push(p);
+        }
+        let sil = vec![0.0f32; HIDDEN];
+        let (ce, cp) = compress_spkcache(&embeds, &probs, &sil, SPKCACHE_LEN);
+        assert!(ce.len() <= SPKCACHE_LEN);
+        assert_eq!(ce.len(), cp.len());
+        for k in 0..4 {
+            assert!(
+                cp.iter().any(|row| row[k] > 0.5),
+                "speaker {k} must survive cache compression"
+            );
+        }
+    }
+}

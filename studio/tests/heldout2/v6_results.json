@@ -1,0 +1,149 @@
+{
+  "tag": "holdout02",
+  "voices_improved": "30/30",
+  "exact_counts": "12/12",
+  "median_gain_db": 17.34,
+  "der_c0": 13.0,
+  "total_elapsed_s": 388.31,
+  "pcm_mismatches": 0,
+  "cases": [
+    {
+      "case": "01",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        19.53,
+        18.9
+      ],
+      "elapsed_s": 19.6,
+      "pcm_err": 0
+    },
+    {
+      "case": "02",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        17.58,
+        18.87
+      ],
+      "elapsed_s": 9.76,
+      "pcm_err": 0
+    },
+    {
+      "case": "03",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        5.52,
+        23.9
+      ],
+      "elapsed_s": 23.29,
+      "pcm_err": 0
+    },
+    {
+      "case": "04",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        11.6,
+        13.02
+      ],
+      "elapsed_s": 11.77,
+      "pcm_err": 0
+    },
+    {
+      "case": "05",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        16.29,
+        16.47
+      ],
+      "elapsed_s": 17.27,
+      "pcm_err": 0
+    },
+    {
+      "case": "06",
+      "exp": 2,
+      "found": 2,
+      "gains_db": [
+        15.83,
+        17.4
+      ],
+      "elapsed_s": 15.49,
+      "pcm_err": 0
+    },
+    {
+      "case": "07",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        17.83,
+        19.79,
+        18.5
+      ],
+      "elapsed_s": 43.43,
+      "pcm_err": 0
+    },
+    {
+      "case": "08",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        18.85,
+        4.54,
+        6.87
+      ],
+      "elapsed_s": 23.04,
+      "pcm_err": 0
+    },
+    {
+      "case": "09",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        18.44,
+        15.52,
+        24.24
+      ],
+      "elapsed_s": 51.14,
+      "pcm_err": 0
+    },
+    {
+      "case": "10",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        11.58,
+        11.75,
+        12.3
+      ],
+      "elapsed_s": 55.66,
+      "pcm_err": 0
+    },
+    {
+      "case": "11",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        18.69,
+        19.94,
+        17.27
+      ],
+      "elapsed_s": 76.44,
+      "pcm_err": 0
+    },
+    {
+      "case": "12",
+      "exp": 3,
+      "found": 3,
+      "gains_db": [
+        16.59,
+        18.15,
+        16.5
+      ],
+      "elapsed_s": 41.41,
+      "pcm_err": 0
+    }
+  ]
+}

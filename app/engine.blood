@@ -1,0 +1,396 @@
+namespace micro_studio_app
+
+pub struct TrackData {
+    pub id: str
+    pub label: str
+    pub wav_path: str
+    pub is_noise: bool
+    pub color_rgb: u32
+    pub samples: Vec<i16>
+    pub peaks: Vec<f32>
+}
+
+pub struct LoadedSession {
+    pub source_path: str
+    pub source_name: str
+    pub out_dir: str
+    pub sample_rate: u32
+    pub total_samples: u64
+    pub elapsed_ms: u64
+    pub original: Vec<i16>
+    pub original_peaks: Vec<f32>
+    pub tracks: Vec<TrackData>
+}
+
+@derive(Eq, Show)
+pub enum EngineError {
+    MissingTool { detail: str }
+    DecodeFailed { detail: str }
+    SeparateFailed { detail: str }
+    LoadFailed { detail: str }
+}
+
+/// Color palette matching Micro Studio's Cloudflare dark studio theme.
+pub fn speaker_color_rgb(idx: u64) -> u32 {
+    let slot = idx % 8
+    match slot {
+        0 => 0xF6821Fu32 // Cloudflare orange
+        1 => 0x38BDF8u32 // sky cyan
+        2 => 0x34D399u32 // emerald
+        3 => 0xA78BFAu32 // violet
+        4 => 0xFB7185u32 // rose
+        5 => 0xFBBF24u32 // amber
+        6 => 0x2DD4BFu32 // teal
+        _ => 0x818CF8u32 // indigo
+    }
+}
+
+pub const NOISE_COLOR_RGB: u32 = 0x64748Bu32
+
+/// Cleans pasted/dropped paths (trims whitespace, surrounding quotes, `file://` prefix).
+pub fn clean_input_path(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s.len() >= 2 {
+        let first: u8 = s.byte(0)
+        let last: u8 = s.byte(s.len() - 1)
+        let dq: u8 = '"'
+        let sq: u8 = '\''
+        if (first == dq && last == dq) || (first == sq && last == sq) {
+            s = s[1..s.len() - 1].clone()
+        }
+    }
+    if s.starts_with("file://") {
+        s = s[7..s.len()].clone()
+        s = s.replace("%20", " ")
+    }
+    s.trim().clone()
+}
+
+pub fn basename_of(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() {
+        return path.clone()
+    }
+    let last = parts[parts.len() - 1]
+    if last.is_empty() && parts.len() >= 2 {
+        parts[parts.len() - 2].clone()
+    } else {
+        last.clone()
+    }
+}
+
+pub fn sanitize_slug(name: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..name.len() {
+        let c: u8 = name.byte(i)
+        let ok = (c >= 'a' && c <= 'z')
+            || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9')
+            || c == '-'
+            || c == '_'
+        if ok {
+            b.push_byte(c)
+        } else {
+            b.push_byte('_')
+        }
+        if b.len() >= 48 {
+            break
+        }
+    }
+    if b.is_empty() {
+        return "recording"
+    }
+    b.to_str() catch { std.Malformed { .. } => "recording" }
+}
+
+fn find_first_existing(paths: [str]) -> Option<str> needs { std.sys.Fs } {
+    for i in 0..paths.len() {
+        let p = paths[i]
+        let ok = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+        if ok {
+            return .Some(p.clone())
+        }
+    }
+    .None
+}
+
+pub fn resolve_ffmpeg() -> str needs { std.sys.Fs } {
+    let found = find_first_existing([
+        "/opt/homebrew/bin/ffmpeg",
+        "/usr/local/bin/ffmpeg",
+        "/usr/bin/ffmpeg",
+    ])
+    found ?? "ffmpeg"
+}
+
+pub fn resolve_ffplay() -> str needs { std.sys.Fs } {
+    let found = find_first_existing([
+        "/opt/homebrew/bin/ffplay",
+        "/usr/local/bin/ffplay",
+        "/usr/bin/ffplay",
+    ])
+    found ?? "ffplay"
+}
+
+pub fn resolve_studio_bin() -> str needs { std.sys.Env, std.sys.Fs } fails { EngineError } {
+    if std.sys.Env.var("MICRO_STUDIO_BIN") is .Some(v) {
+        if !v.is_empty() {
+            return v
+        }
+    }
+    let found = find_first_existing([
+        "/Users/simonrotzer/micro-voice-isolation/studio/out/v6-bin/micro-studio",
+        "/Users/simonrotzer/micro-voice-isolation/studio/target/release/micro-studio",
+        "/Users/simonrotzer/micro-voice-isolation/studio/out/v5-bin/micro-studio",
+        "../studio/out/v6-bin/micro-studio",
+        "../studio/target/release/micro-studio",
+        "studio/out/v6-bin/micro-studio",
+        "studio/target/release/micro-studio",
+    ])
+    let .Some(bin) = found else {
+        fail EngineError.MissingTool { detail: "micro-studio binary not found (build studio/ first or set MICRO_STUDIO_BIN)" }
+    }
+    bin
+}
+
+pub fn resolve_models_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { EngineError } {
+    if std.sys.Env.var("MICRO_STUDIO_MODELS") is .Some(v) {
+        if !v.is_empty() {
+            return v
+        }
+    }
+    let found = find_first_existing([
+        "/Users/simonrotzer/micro-voice-isolation/studio/out/v5-models",
+        "/Users/simonrotzer/micro-voice-isolation/build/studio/models",
+        "../studio/out/v5-models",
+        "studio/out/v5-models",
+    ])
+    let .Some(dir) = found else {
+        fail EngineError.MissingTool { detail: "Micro Studio models directory not found" }
+    }
+    dir
+}
+
+pub fn resolve_ort_dylib() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("ORT_DYLIB_PATH") is .Some(v) {
+        if !v.is_empty() {
+            return .Some(v)
+        }
+    }
+    find_first_existing([
+        "/Users/simonrotzer/.cache/uv/archive-v0/E5ooB7GoGF2m_wjK43FIn/onnxruntime/capi/libonnxruntime.1.32.0.dylib",
+        "/opt/homebrew/lib/libonnxruntime.dylib",
+        "/usr/local/lib/libonnxruntime.dylib",
+    ])
+}
+
+pub struct ToolsConfig {
+    pub ffmpeg: str
+    pub ffplay: str
+    pub studio_bin: Option<str>
+    pub models_dir: Option<str>
+    pub ort_dylib: Option<str>
+}
+
+pub fn discover_tools() -> ToolsConfig needs { std.sys.Env, std.sys.Fs } {
+    let sb = try { resolve_studio_bin()? }
+    let md = try { resolve_models_dir()? }
+    ToolsConfig {
+        ffmpeg: resolve_ffmpeg(),
+        ffplay: resolve_ffplay(),
+        studio_bin: sb.ok(),
+        models_dir: md.ok(),
+        ort_dylib: resolve_ort_dylib(),
+    }
+}
+
+/// Decodes ANY audio or video format via ffmpeg into 16 kHz mono 16-bit PCM WAV.
+pub fn decode_any_media(ffmpeg: str, input_path: str, out_wav: str) needs { std.sys.Process } fails { EngineError } {
+    let cmd = std.sys.command(ffmpeg)
+    cmd.args = [
+        "-y",
+        "-v", "error",
+        "-i", input_path.clone(),
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-c:a", "pcm_s16le",
+        out_wav.clone(),
+    ]
+    let _out = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output, .. } => {
+            let err_txt = std.text.from_utf8_slice(output.stderr) catch { std.Malformed { .. } => "ffmpeg failed" }
+            let msg = if err_txt.trim().is_empty() {
+                "Could not decode media file (no audio stream or unsupported codec)"
+            } else {
+                err_txt.trim()
+            }
+            fail EngineError.DecodeFailed { detail: msg }
+        }
+        std.sys.IoError { .. } => {
+            fail EngineError.MissingTool { detail: "ffmpeg not found (install with: brew install ffmpeg)" }
+        }
+    }
+}
+
+/// Runs `micro-studio speakers <wav> <out_dir> <models> auto`.
+pub fn run_micro_studio(cfg: ToolsConfig, input_wav: str, out_dir: str) needs { std.sys.Process } fails { EngineError } {
+    let .Some(bin) = cfg.studio_bin else {
+        fail EngineError.MissingTool { detail: "micro-studio binary not found (build studio/ first or set MICRO_STUDIO_BIN)" }
+    }
+    let .Some(models) = cfg.models_dir else {
+        fail EngineError.MissingTool { detail: "Micro Studio models directory not found" }
+    }
+    let ort = cfg.ort_dylib
+
+    // Use `/usr/bin/env` when setting ORT_DYLIB_PATH so we inherit all other env vars cleanly.
+    let cmd = if ort is .Some(ort_path) {
+        let c = std.sys.command("/usr/bin/env")
+        c.args = [
+            "ORT_DYLIB_PATH=${ort_path}",
+            bin.clone(),
+            "speakers",
+            input_wav.clone(),
+            out_dir.clone(),
+            models.clone(),
+            "auto",
+        ]
+        c
+    } else {
+        let c = std.sys.command(bin)
+        c.args = [
+            "speakers",
+            input_wav.clone(),
+            out_dir.clone(),
+            models.clone(),
+            "auto",
+        ]
+        c
+    }
+
+    let _out = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output, .. } => {
+            let err_txt = std.text.from_utf8_slice(output.stderr) catch { std.Malformed { .. } => "separation failed" }
+            let msg = if err_txt.trim().is_empty() { "micro-studio exited with an error" } else { err_txt.trim() }
+            fail EngineError.SeparateFailed { detail: msg }
+        }
+        std.sys.IoError { .. } => {
+            fail EngineError.SeparateFailed { detail: "failed to launch micro-studio process" }
+        }
+    }
+}
+
+/// Loads `original.wav`, `speaker-1..16.wav`, and `noise.wav` from a Micro Studio output directory.
+pub fn load_session(
+    source_path: str,
+    out_dir: str,
+    elapsed_ms: u64,
+) -> LoadedSession needs { std.sys.Fs } fails { EngineError } {
+    let orig_path = std.path.join(out_dir, "original.wav")
+    let orig_bytes = std.sys.Fs.read(orig_path) catch {
+        _ => fail EngineError.LoadFailed { detail: "missing original.wav in output" }
+    }
+    let orig_wav = parse_wav_pcm16(orig_bytes) catch {
+        _ => fail EngineError.LoadFailed { detail: "invalid original.wav" }
+    }
+    let sr = orig_wav.sample_rate
+    let total_samples = orig_wav.samples.len()
+    let original_peaks = compute_peaks(orig_wav.samples, 120)
+
+    let tracks = Vec.new<TrackData>()
+    for idx in 1..=16u64 {
+        let fname = "speaker-${idx}.wav"
+        let p = std.path.join(out_dir, fname)
+        let ex = std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+        if ex {
+            let raw = std.sys.Fs.read(p) catch {
+                std.sys.IoError { .. } => fail EngineError.LoadFailed { detail: "failed reading ${fname}" }
+            }
+            let w = parse_wav_pcm16(raw) catch {
+                _ => fail EngineError.LoadFailed { detail: "invalid ${fname}" }
+            }
+            let peaks = compute_peaks(w.samples, 120)
+            tracks.push(TrackData {
+                id: "speaker-${idx}",
+                label: "Speaker ${idx}",
+                wav_path: p,
+                is_noise: false,
+                color_rgb: speaker_color_rgb(idx - 1),
+                samples: move w.samples,
+                peaks: move peaks,
+            })
+        }
+    }
+
+    let noise_path = std.path.join(out_dir, "noise.wav")
+    let has_noise = std.sys.Fs.exists(noise_path) catch { std.sys.IoError { .. } => false }
+    if has_noise {
+        let raw = std.sys.Fs.read(noise_path) catch {
+            std.sys.IoError { .. } => fail EngineError.LoadFailed { detail: "failed reading noise.wav" }
+        }
+        let w = parse_wav_pcm16(raw) catch {
+            _ => fail EngineError.LoadFailed { detail: "invalid noise.wav" }
+        }
+        let peaks = compute_peaks(w.samples, 120)
+        tracks.push(TrackData {
+            id: "noise",
+            label: "Background Noise",
+            wav_path: noise_path,
+            is_noise: true,
+            color_rgb: NOISE_COLOR_RGB,
+            samples: move w.samples,
+            peaks: move peaks,
+        })
+    }
+
+    LoadedSession {
+        source_path: source_path.clone(),
+        source_name: basename_of(source_path),
+        out_dir: out_dir.clone(),
+        sample_rate: sr,
+        total_samples,
+        elapsed_ms,
+        original: move orig_wav.samples,
+        original_peaks: move original_peaks,
+        tracks: move tracks,
+    }
+}
+
+/// Full end-to-end pipeline: universal ffmpeg decode -> Micro Studio separation -> load stems.
+pub fn process_recording(
+    raw_path: str,
+    cfg: ToolsConfig,
+    status_box: std.sync.Shared<std.sync.Mutex<str>>,
+) -> LoadedSession needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { EngineError } {
+    let t0 = std.time.Timer.start()
+    let input_path = clean_input_path(raw_path)
+    let ok = std.sys.Fs.exists(input_path) catch { std.sys.IoError { .. } => false }
+    if !ok {
+        fail EngineError.DecodeFailed { detail: "File not found: ${input_path}" }
+    }
+
+    let name = basename_of(input_path)
+    let slug = sanitize_slug(name)
+    let session_root = "/Users/simonrotzer/micro-voice-isolation/studio/out/app-sessions/${slug}"
+    let out_dir = std.path.join(session_root, "tracks")
+    let decoded_wav = std.path.join(session_root, "decoded_16k.wav")
+    std.sys.Fs.make_dir_all(out_dir) catch {
+        _ => fail EngineError.DecodeFailed { detail: "Cannot create session directory: ${out_dir}" }
+    }
+
+    std.sync.Shared.with_mutex(status_box) { mut st => st = "Decoding ${name} with ffmpeg..." }
+    decode_any_media(cfg.ffmpeg, input_path, decoded_wav)?
+
+    std.sync.Shared.with_mutex(status_box) { mut st => st = "Separating individual voices with Micro Studio..." }
+    run_micro_studio(cfg, decoded_wav, out_dir)?
+
+    std.sync.Shared.with_mutex(status_box) { mut st => st = "Loading isolated tracks & waveforms..." }
+    let elapsed_ms = t0.elapsed_ms()
+    load_session(input_path, out_dir, elapsed_ms)?
+}
+
+test "clean input path strips quotes and file urls" {
+    assert clean_input_path("  '/tmp/my video.mp4'  ") == "/tmp/my video.mp4"
+    assert clean_input_path("file:///Users/test/clip%201.mov") == "/Users/test/clip 1.mov"
+    assert basename_of("/Users/simon/Movies/demo.mkv") == "demo.mkv"
+}

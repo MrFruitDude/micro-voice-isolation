@@ -26,16 +26,156 @@ const RIGHT_SUB: usize = 40; // 3.2 s (320 mel frames)
 const SPKCACHE_LEN: usize = 264;
 const FIFO_LEN: usize = 40;
 
-// Fusion thresholds tuned strictly on AMI-SDM validation + VoxConverse dev.
-const THR_HI: f32 = 0.50;
-const PYA_THR: f32 = 0.62;
-const THR_LO: f32 = 0.12;
-const OV_PYA: f32 = 0.50;
-const OV_LO: f32 = 0.22;
-const DIL_FRAMES: usize = 45; // ±0.45 s nearest-speaker boundary rescue
+// Dropout-adaptive fusion parameters calibrated strictly on AMI-SDM validation + VoxConverse dev.
+// Measures model-agreement speech coverage `cov = P(max_k pn >= 0.50 | p_sp >= 0.70)` directly
+// on the input recording: high-coverage (clean/close-mic/broadcast) stays sharp and blocks
+// one-sided dilation into music/applause/pauses; low-coverage (far-field/reverberant) engages
+// full boundary & overlap rescue.
+const COV_LO: f32 = 0.92;
+const COV_HI: f32 = 0.99;
+const THR_CLEAN: f32 = 0.58;
+const THR_DROP: f32 = 0.46;
+const PYA_CLEAN: f32 = 0.78;
+const PYA_DROP: f32 = 0.58;
+const LO_CLEAN: f32 = 0.16;
+const LO_DROP: f32 = 0.08;
+const OV_PYA_CLEAN: f32 = 0.58;
+const OV_PYA_DROP: f32 = 0.45;
+const OV_LO: f32 = 0.20;
+const BRIDGE_FRAMES: usize = 90; // ±0.90 s symmetric same-speaker turn bridge
+const DIL_FRAMES: usize = 45; // ±0.45 s far-field boundary rescue (dropout-gated)
 const MIN_OFF_FRAMES: usize = 12; // 0.12 s gap merge
 const MIN_ON_FRAMES: usize = 12; // 0.12 s minimum segment
 const MIN_SPK_FRAMES: usize = 20; // 0.20 s minimum total speech per speaker
+
+/// Zero-phase 2nd-order Butterworth high-pass filter at 80 Hz (16 kHz sample rate).
+/// Removes DC offset, HVAC hum, and table rumble before diarizer feature extraction.
+fn highpass_80hz(audio: &[f32]) -> Vec<f32> {
+    let n = audio.len();
+    if n < 8 {
+        return audio.to_vec();
+    }
+    let k = (std::f64::consts::PI * 80.0 / RATE as f64).tan();
+    let sqrt2 = std::f64::consts::SQRT_2;
+    let norm = 1.0 / (1.0 + sqrt2 * k + k * k);
+    let b0 = norm;
+    let b1 = -2.0 * norm;
+    let b2 = norm;
+    let a1 = 2.0 * (k * k - 1.0) * norm;
+    let a2 = (1.0 - sqrt2 * k + k * k) * norm;
+
+    let pad = 32usize.min(n - 1);
+    let mut buf = Vec::with_capacity(n + 2 * pad);
+    for i in (1..=pad).rev() {
+        buf.push(f64::from(2.0 * audio[0] - audio[i]));
+    }
+    for &s in audio {
+        buf.push(f64::from(s));
+    }
+    for i in 1..=pad {
+        buf.push(f64::from(2.0 * audio[n - 1] - audio[n - 1 - i]));
+    }
+
+    let biquad_inplace = |data: &mut [f64]| {
+        let (mut z1, mut z2) = (0.0f64, 0.0f64);
+        for x in data.iter_mut() {
+            let x0 = *x;
+            let y0 = b0 * x0 + z1;
+            z1 = b1 * x0 - a1 * y0 + z2;
+            z2 = b2 * x0 - a2 * y0;
+            *x = y0;
+        }
+    };
+    biquad_inplace(&mut buf);
+    buf.reverse();
+    biquad_inplace(&mut buf);
+    buf.reverse();
+    buf[pad..pad + n].iter().map(|&v| v as f32).collect()
+}
+
+/// Domain-agnostic diarizer frontend conditioning (fed ONLY to pyannote + Nemotron-3;
+/// raw waveform for separation & exact PCM reconstruction is never mutated):
+/// 1. 80 Hz zero-phase high-pass filter (removes HVAC/table rumble & DC).
+/// 2. Noise-gated 2.0 s slow AGC (never attenuates; never boosts silence below 1.5x
+///    noise floor; smoothly levels distant quiet speakers up to 0.08 RMS).
+/// 3. Smooth soft-knee tanh limiter above 0.85 so transients never clip.
+pub(crate) fn condition_diar_audio(audio: &[f32]) -> Vec<f32> {
+    let w = highpass_80hz(audio);
+    let n = w.len();
+    const FRAME: usize = 320; // 20 ms
+    if n < FRAME {
+        return w;
+    }
+    let nf = n / FRAME;
+    let mut frms = Vec::with_capacity(nf);
+    for i in 0..nf {
+        let slice = &w[i * FRAME..(i + 1) * FRAME];
+        let ms: f64 = slice.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / FRAME as f64;
+        frms.push(ms.sqrt() as f32);
+    }
+    let mut sorted = frms.clone();
+    sorted.sort_by(f32::total_cmp);
+    let nf_est = sorted[(nf * 15 / 100).min(nf - 1)].max(1e-5);
+    let p90 = sorted[(nf * 90 / 100).min(nf - 1)];
+    if p90 < 1e-6 {
+        return w;
+    }
+
+    let base_g = if p90 < 0.035 {
+        let peak = w.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
+        let target = (0.05 / p90).min(20.0);
+        if peak * target > 0.95 {
+            (0.95 / peak.max(1e-6)).max(1.0)
+        } else {
+            target.max(1.0)
+        }
+    } else {
+        1.0
+    };
+
+    let mut cs = Vec::with_capacity(nf + 1);
+    cs.push(0.0f64);
+    for &r in &frms {
+        cs.push(cs.last().unwrap() + f64::from(r) * f64::from(r));
+    }
+    let half = 50usize; // ±1.0 s (2.0 s window)
+    let mut raw_gains = vec![1.0f32; nf];
+    for i in 0..nf {
+        let lo = i.saturating_sub(half);
+        let hi = (i + half + 1).min(nf);
+        let loc_rms = ((cs[hi] - cs[lo]) / (hi - lo).max(1) as f64).sqrt() as f32;
+        let gate = ((loc_rms / nf_est - 1.5) / 1.5).clamp(0.0, 1.0);
+        let raw_g = (0.08 / loc_rms.max(5e-4)).clamp(1.0, 20.0);
+        raw_gains[i] = (1.0 + gate * (raw_g - 1.0)).max(base_g);
+    }
+
+    // 0.42 s moving average (21 frames) to avoid pumping artifacts.
+    const K: usize = 21;
+    const HALF_K: usize = K / 2;
+    let mut gains = vec![1.0f32; nf];
+    for i in 0..nf {
+        let mut sum = 0.0f32;
+        for d in 0..K {
+            let idx = (i + d).saturating_sub(HALF_K).min(nf - 1);
+            sum += raw_gains[idx];
+        }
+        gains[i] = sum / K as f32;
+    }
+
+    let mut out = Vec::with_capacity(n);
+    for (idx, &s) in w.iter().enumerate() {
+        let g = gains[(idx / FRAME).min(nf - 1)];
+        let b = s * g;
+        let a = b.abs();
+        let y = if a <= 0.85 {
+            b
+        } else {
+            b.signum() * (0.85 + 0.14 * ((a - 0.85) / 0.14).tanh())
+        };
+        out.push(y);
+    }
+    out
+}
 
 pub(crate) struct FusionResult {
     /// Per-speaker activity masks on the 10 ms (`FRAME_10MS = 160`) grid.
@@ -332,7 +472,8 @@ fn run_nemotron_probs(
     Ok(all_probs)
 }
 
-/// Fuse Nemotron-3 10 ms probabilities with pyannote 10 ms speech/overlap curves.
+/// Fuse Nemotron-3 10 ms probabilities with pyannote 10 ms speech/overlap curves
+/// using dropout-adaptive thresholding and symmetric turn-bridging.
 /// Returns `(ordered_frame_masks, saturated_8_spks, raw_nem_ovl_ratio)`.
 fn fuse_timelines(
     pn: &[[f32; NEM_SPKS]],
@@ -344,15 +485,28 @@ fn fuse_timelines(
         return (Vec::new(), false, 0.0);
     }
 
-    let mut bm = vec![[false; NEM_SPKS]; t_len];
+    // Measure model-agreement speech coverage `P(max_k pn >= 0.50 | p_sp >= 0.70)`
+    // directly on the input recording to adapt smoothly between clean/broadcast audio
+    // (alpha = 0) and far-field/reverberant audio with Nemotron dropouts (alpha = 1).
+    let mut pya_conf_cnt = 0usize;
+    let mut nem_cov_cnt = 0usize;
     let mut raw_sp = 0usize;
     let mut raw_ov = 0usize;
     for t in 0..t_len {
         let mut c = 0usize;
+        let mut max_p = 0.0f32;
         for k in 0..NEM_SPKS {
-            if pn[t][k] >= THR_HI {
-                bm[t][k] = true;
+            if pn[t][k] > max_p {
+                max_p = pn[t][k];
+            }
+            if pn[t][k] >= 0.50 {
                 c += 1;
+            }
+        }
+        if p_sp[t] >= 0.70 {
+            pya_conf_cnt += 1;
+            if max_p >= 0.50 {
+                nem_cov_cnt += 1;
             }
         }
         if c >= 1 {
@@ -367,20 +521,41 @@ fn fuse_timelines(
     } else {
         0.0
     };
+    let cov = if pya_conf_cnt >= 20 {
+        nem_cov_cnt as f32 / pya_conf_cnt as f32
+    } else {
+        1.0
+    };
+    let alpha = ((COV_HI - cov) / (COV_HI - COV_LO)).clamp(0.0, 1.0);
 
-    // 1. Rescue pyannote-confident speech & overlap frames using lower Nemotron thresholds.
+    let eff_hi = THR_CLEAN + alpha * (THR_DROP - THR_CLEAN);
+    let eff_pya = PYA_CLEAN + alpha * (PYA_DROP - PYA_CLEAN);
+    let eff_lo = LO_CLEAN + alpha * (LO_DROP - LO_CLEAN);
+    let eff_ov = OV_PYA_CLEAN + alpha * (OV_PYA_DROP - OV_PYA_CLEAN);
+    let eff_edge_min = 0.06 * (1.0 - alpha);
+
+    let mut bm = vec![[false; NEM_SPKS]; t_len];
     for t in 0..t_len {
-        if p_sp[t] >= PYA_THR {
+        for k in 0..NEM_SPKS {
+            if pn[t][k] >= eff_hi {
+                bm[t][k] = true;
+            }
+        }
+    }
+
+    // 1. Rescue pyannote-confident speech & overlap frames using adaptive Nemotron thresholds.
+    for t in 0..t_len {
+        if p_sp[t] >= eff_pya {
             let any_on = bm[t].iter().any(|&v| v);
             if !any_on {
                 let best_k = (0..NEM_SPKS)
                     .max_by(|&a, &b| pn[t][a].total_cmp(&pn[t][b]))
                     .unwrap_or(0);
-                if pn[t][best_k] >= THR_LO {
+                if pn[t][best_k] >= eff_lo {
                     bm[t][best_k] = true;
                 }
             }
-            if p_ov[t] >= OV_PYA {
+            if p_ov[t] >= eff_ov {
                 let mut order = [0, 1, 2, 3, 4, 5, 6, 7];
                 order.sort_by(|&a, &b| pn[t][b].total_cmp(&pn[t][a]));
                 for &k in order.iter().take(2) {
@@ -392,23 +567,45 @@ fn fuse_timelines(
         }
     }
 
-    // 2. Dilate nearest active speaker into remaining pyannote-confident speech frames
-    //    (recovers micro-pauses & soft far-field tails clipped by forced-aligned training).
+    // 2. Symmetric turn-bridge (same speaker active before AND after within ±0.90 s)
+    //    plus dropout-gated one-sided boundary rescue (±0.45 s only when alpha > 0.05).
+    //    On clean/broadcast audio (alpha = 0), one-sided dilation is disabled so music,
+    //    applause, and silent pauses cannot trigger false alarms.
     let any_before: Vec<bool> = bm.iter().map(|r| r.iter().any(|&v| v)).collect();
     for t in 0..t_len {
-        if p_sp[t] >= PYA_THR && !any_before[t] {
-            let lo = t.saturating_sub(DIL_FRAMES);
-            let hi = (t + DIL_FRAMES + 1).min(t_len);
-            let mut best_k = None;
-            let mut best_p = -1.0f32;
+        if p_sp[t] >= eff_pya && !any_before[t] {
+            let blo = t.saturating_sub(BRIDGE_FRAMES);
+            let bhi = (t + BRIDGE_FRAMES + 1).min(t_len);
+            let mut best_bridge = None;
+            let mut best_bp = -1.0f32;
             for k in 0..NEM_SPKS {
-                if bm[lo..hi].iter().any(|r| r[k]) && pn[t][k] > best_p {
-                    best_p = pn[t][k];
-                    best_k = Some(k);
+                let left = t > blo && bm[blo..t].iter().any(|r| r[k]);
+                let right = t + 1 < bhi && bm[t + 1..bhi].iter().any(|r| r[k]);
+                if left && right && pn[t][k] > best_bp {
+                    best_bp = pn[t][k];
+                    best_bridge = Some(k);
                 }
             }
-            if let Some(k) = best_k {
-                bm[t][k] = true;
+            if let Some(k) = best_bridge {
+                if alpha > 0.25 || pn[t][k] >= 0.02 {
+                    bm[t][k] = true;
+                }
+            } else if alpha > 0.05 {
+                let elo = t.saturating_sub(DIL_FRAMES);
+                let ehi = (t + DIL_FRAMES + 1).min(t_len);
+                let mut best_k = None;
+                let mut best_p = -1.0f32;
+                for k in 0..NEM_SPKS {
+                    if bm[elo..ehi].iter().any(|r| r[k]) && pn[t][k] > best_p {
+                        best_p = pn[t][k];
+                        best_k = Some(k);
+                    }
+                }
+                if let Some(k) = best_k
+                    && pn[t][k] >= eff_edge_min
+                {
+                    bm[t][k] = true;
+                }
             }
         }
     }
@@ -557,19 +754,33 @@ pub(crate) fn diarize(
     if !is_available(models) {
         return Ok(None);
     }
-    let timeline = MixTimeline::analyze(detector, audio)?;
-    let (p_sp, p_ov, pya_ovl_ratio) = pyannote_10ms_curves(&timeline);
-
-    let boosted: Vec<f32> = if (timeline.rec_gain - 1.0).abs() > 1e-4 {
-        audio
-            .iter()
-            .map(|&s| (s * timeline.rec_gain).clamp(-1.0, 1.0))
-            .collect()
-    } else {
-        audio.to_vec()
+    // Preserve raw recording level stats for downstream profile/separation steps on raw audio.
+    let raw_p90 = {
+        let hop = RATE / 10;
+        let mut rms: Vec<f32> = audio
+            .chunks_exact(hop)
+            .map(|c| {
+                (c.iter().map(|&x| f64::from(x) * f64::from(x)).sum::<f64>() / hop as f64).sqrt()
+                    as f32
+            })
+            .collect();
+        if rms.is_empty() {
+            0.0
+        } else {
+            rms.sort_by(f32::total_cmp);
+            rms[(rms.len() * 90 / 100).min(rms.len() - 1)]
+        }
     };
+    let raw_rec_gain = diarize::compute_recording_gain(audio, raw_p90);
 
-    let pn = run_nemotron_probs(env, models, &boosted)?;
+    // Condition a temporary copy for diarization only (80 Hz HPF + noise-gated slow AGC).
+    let conditioned = condition_diar_audio(audio);
+    let mut timeline = MixTimeline::analyze(detector, &conditioned)?;
+    let (p_sp, p_ov, pya_ovl_ratio) = pyannote_10ms_curves(&timeline);
+    timeline.rec_gain = raw_rec_gain;
+    timeline.rec_p90_rms = raw_p90;
+
+    let pn = run_nemotron_probs(env, models, &conditioned)?;
     let (frame_masks, saturated, nem_ovl_ratio) = fuse_timelines(&pn, &p_sp, &p_ov);
 
     Ok(Some(FusionResult {
@@ -586,12 +797,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fusion_rescues_far_field_speech_without_ghost_speakers() {
-        let t = 200; // 2.0 s at 10 ms
+    fn hpf_80hz_attenuates_dc_and_preserves_speech_band() {
+        let n = RATE;
+        let dc_and_tone: Vec<f32> = (0..n)
+            .map(|i| 0.5 + 0.2 * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / RATE as f32).sin())
+            .collect();
+        let out = highpass_80hz(&dc_and_tone);
+        let mid = &out[n / 4..3 * n / 4];
+        let mean = mid.iter().sum::<f32>() / mid.len() as f32;
+        let rms = (mid.iter().map(|&x| x * x).sum::<f32>() / mid.len() as f32).sqrt();
+        assert!(mean.abs() < 1e-3, "DC offset must be removed, got {mean}");
+        let expected_rms = 0.2 / std::f32::consts::SQRT_2;
+        assert!(
+            (rms - expected_rms).abs() < 0.01,
+            "1 kHz tone must pass intact: {rms} vs {expected_rms}"
+        );
+    }
+
+    #[test]
+    fn condition_diar_audio_preserves_silence_and_levels_quiet_speech() {
+        // 3 s noise floor (0.0005) + 3 s quiet 400 Hz speech (0.005) + 3 s loud 400 Hz speech (0.12)
+        let mut sig = Vec::with_capacity(9 * RATE);
+        for i in 0..9 * RATE {
+            let t = i as f32 / RATE as f32;
+            let amp = if i < 3 * RATE {
+                0.0005
+            } else if i < 6 * RATE {
+                0.005
+            } else {
+                0.12
+            };
+            sig.push(amp * (2.0 * std::f32::consts::PI * 400.0 * t).sin());
+        }
+        let cond = condition_diar_audio(&sig);
+        let sil_rms = (cond[RATE..2 * RATE].iter().map(|&x| x * x).sum::<f32>() / RATE as f32).sqrt();
+        let quiet_rms =
+            (cond[4 * RATE..5 * RATE].iter().map(|&x| x * x).sum::<f32>() / RATE as f32).sqrt();
+        let peak = cond.iter().map(|x| x.abs()).fold(0.0f32, f32::max);
+        assert!(sil_rms < 0.002, "silence must stay unboosted, got {sil_rms}");
+        assert!(quiet_rms > 0.03, "quiet speech must be leveled up, got {quiet_rms}");
+        assert!(peak < 1.0, "soft limiter must prevent clipping, got {peak}");
+    }
+
+    #[test]
+    fn fusion_rescues_far_field_speech_and_blocks_clean_tail_fa() {
+        let t = 240; // 2.4 s at 10 ms
         let mut pn = vec![[0.0f32; NEM_SPKS]; t];
         let mut p_sp = vec![0.0f32; t];
         let p_ov = vec![0.0f32; t];
 
+        // Far-field dropout case (low coverage < 0.86):
         // Speaker 0 confident in [0.20, 0.70] s, drops to 0.18 in [0.70, 1.20] s
         // while pyannote still detects speech at 0.85 -> must be rescued!
         for i in 20..70 {
@@ -611,7 +866,30 @@ mod tests {
         let (masks, saturated, _) = fuse_timelines(&pn, &p_sp, &p_ov);
         assert!(!saturated);
         assert_eq!(masks.len(), 1, "ghost speaker must be filtered");
-        assert!(masks[0][20..120].iter().all(|&v| v), "far-field tail must be rescued");
+        assert!(
+            masks[0][20..120].iter().all(|&v| v),
+            "far-field tail must be rescued when Nemotron drops out"
+        );
+
+        // Clean high-coverage case (coverage > 0.99): one-sided pyannote tail with
+        // pn == 0.0 (music/applause) must NOT be blindly dilated!
+        let mut pn_c = vec![[0.0f32; NEM_SPKS]; 500];
+        let mut sp_c = vec![0.0f32; 500];
+        let ov_c = vec![0.0f32; 500];
+        for i in 0..450 {
+            pn_c[i][0] = 0.92;
+            sp_c[i] = 0.95;
+        }
+        for i in 450..454 {
+            // Music/applause tail: pyannote fires 0.82, Nemotron is 0.0
+            sp_c[i] = 0.82;
+        }
+        let (masks_c, _, _) = fuse_timelines(&pn_c, &sp_c, &ov_c);
+        assert_eq!(masks_c.len(), 1);
+        assert!(
+            masks_c[0][450..454].iter().all(|&v| !v),
+            "clean audio must not blindly dilate into zero-prob music/applause tails"
+        );
     }
 
     #[test]

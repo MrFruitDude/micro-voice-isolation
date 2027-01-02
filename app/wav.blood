@@ -1,0 +1,369 @@
+namespace micro_studio_app
+
+pub const SAMPLE_RATE: u32 = 16000u32
+
+@derive(Eq, Show)
+pub enum WavError {
+    TooShort
+    BadHeader
+    UnsupportedFormat { detail: str }
+}
+
+pub struct WavAudio {
+    pub sample_rate: u32
+    pub samples: Vec<i16>
+}
+
+@derive(Copy)
+pub struct TrackMix {
+    pub muted: bool = false
+    pub solo: bool = false
+    pub gain: f32 = 1.0
+}
+
+fn read_u16_le(b: [u8], off: u64) -> u16 {
+    let lo = b[off].to_u16()
+    let hi = b[off + 1].to_u16()
+    lo | (hi << 8u16)
+}
+
+fn read_u32_le(b: [u8], off: u64) -> u32 {
+    let b0 = b[off].to_u32()
+    let b1 = b[off + 1].to_u32()
+    let b2 = b[off + 2].to_u32()
+    let b3 = b[off + 3].to_u32()
+    b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
+}
+
+fn u16_to_i16(v: u16) -> i16 {
+    if v >= 32768u16 {
+        (v.to_i64() - 65536).to_i16()
+    } else {
+        v.to_i16()
+    }
+}
+
+fn i16_to_u16(v: i16) -> u16 {
+    if v < 0i16 {
+        (v.to_i64() + 65536).to_u16()
+    } else {
+        v.to_u16()
+    }
+}
+
+fn tag_eq(b: [u8], off: u64, c0: u8, c1: u8, c2: u8, c3: u8) -> bool {
+    b[off] == c0 && b[off + 1] == c1 && b[off + 2] == c2 && b[off + 3] == c3
+}
+
+/// Parses a RIFF PCM 16-bit WAV file (mono or multi-channel, mixed to mono).
+pub fn parse_wav_pcm16(bytes: [u8]) -> WavAudio fails { WavError } {
+    let n = bytes.len()
+    if n < 44 {
+        fail WavError.TooShort
+    }
+    if !tag_eq(bytes, 0, 'R', 'I', 'F', 'F')
+        || !tag_eq(bytes, 8, 'W', 'A', 'V', 'E')
+    {
+        fail WavError.BadHeader
+    }
+
+    let audio_fmt: u16 = 0u16
+    let channels: u16 = 0u16
+    let sample_rate: u32 = 0u32
+    let bits_per_sample: u16 = 0u16
+    let found_fmt = false
+    let data_off: u64 = 0
+    let data_len: u64 = 0
+    let found_data = false
+
+    let pos: u64 = 12
+    while pos + 8 <= n {
+        let sz = read_u32_le(bytes, pos + 4).to_u64()
+        let body = pos + 8
+        if body > n {
+            break
+        }
+        let avail = n - body
+        let chunk_len = if sz < avail { sz } else { avail }
+
+        if tag_eq(bytes, pos, 'f', 'm', 't', ' ') {
+            if chunk_len < 16 {
+                fail WavError.BadHeader
+            }
+            audio_fmt = read_u16_le(bytes, body)
+            channels = read_u16_le(bytes, body + 2)
+            sample_rate = read_u32_le(bytes, body + 4)
+            bits_per_sample = read_u16_le(bytes, body + 14)
+            found_fmt = true
+        } else if tag_eq(bytes, pos, 'd', 'a', 't', 'a') {
+            data_off = body
+            data_len = chunk_len
+            found_data = true
+            break
+        }
+
+        let step = sz + (sz % 2)
+        if body + step <= pos {
+            break
+        }
+        pos = body + step
+    }
+
+    if !found_fmt || !found_data {
+        fail WavError.BadHeader
+    }
+    if audio_fmt != 1u16 || bits_per_sample != 16u16 || channels == 0u16 || sample_rate == 0u32 {
+        fail WavError.UnsupportedFormat { detail: "expected 16-bit PCM WAV" }
+    }
+
+    let ch = channels.to_u64()
+    let frame_bytes = ch * 2
+    let frames = data_len / frame_bytes
+    let samples = Vec.with_capacity<i16>(frames)
+    for fi in 0..frames {
+        let base = data_off + fi * frame_bytes
+        if ch == 1 {
+            samples.push(u16_to_i16(read_u16_le(bytes, base)))
+        } else {
+            let acc: i64 = 0
+            for c in 0..ch {
+                acc += u16_to_i16(read_u16_le(bytes, base + c * 2)).to_i64()
+            }
+            samples.push((acc / ch.to_i64()).to_i16())
+        }
+    }
+
+    WavAudio { sample_rate, samples: move samples }
+}
+
+/// Encodes mono 16-bit PCM samples into a standard 44-byte header RIFF WAV buffer.
+pub fn encode_wav_pcm16(samples: [i16], sample_rate: u32) -> Vec<u8> {
+    let data_bytes = samples.len() * 2
+    let b = std.bytes.Bytes.with_capacity(44 + data_bytes)
+    b.push_str("RIFF")
+    b.push_u32_le((36 + data_bytes).to_u32())
+    b.push_str("WAVE")
+    b.push_str("fmt ")
+    b.push_u32_le(16u32)
+    b.push_u16_le(1u16)
+    b.push_u16_le(1u16)
+    b.push_u32_le(sample_rate)
+    b.push_u32_le(sample_rate * 2u32)
+    b.push_u16_le(2u16)
+    b.push_u16_le(16u16)
+    b.push_str("data")
+    b.push_u32_le(data_bytes.to_u32())
+    for i in 0..samples.len() {
+        b.push_u16_le(i16_to_u16(samples[i]))
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Downsamples PCM16 audio into `bars` normalized peak amplitudes in `0.0..=1.0`.
+pub fn compute_peaks(samples: [i16], bars: u64) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(bars)
+    let n = samples.len()
+    if bars == 0 {
+        return out
+    }
+    if n == 0 {
+        for _ in 0..bars {
+            out.push(0.0f32)
+        }
+        return out
+    }
+    for bi in 0..bars {
+        let a = (bi * n) / bars
+        let b = ((bi + 1) * n) / bars
+        let hi = if b > a { b } else if a < n { a + 1 } else { n }
+        let peak: i64 = 0
+        for j in a..hi {
+            let s = samples[j].to_i64()
+            let mag = if s < 0 { -s } else { s }
+            if mag > peak {
+                peak = mag
+            }
+        }
+        let norm = (peak.to_f64() / 32767.0).to_f32()
+        // Mild sqrt lift so quiet speakers remain clearly visible on the timeline.
+        let lifted = if norm > 0.0f32 { norm.sqrt() } else { 0.0f32 }
+        out.push(lifted)
+    }
+    out
+}
+
+pub fn has_any_solo(mix: [TrackMix]) -> bool {
+    for i in 0..mix.len() {
+        if mix[i].solo {
+            return true
+        }
+    }
+    false
+}
+
+pub fn track_effective_gain(mix: [TrackMix], idx: u64) -> f32 {
+    if idx >= mix.len() {
+        return 0.0f32
+    }
+    let m = mix[idx]
+    let any_solo = has_any_solo(mix)
+    if any_solo {
+        if !m.solo { return 0.0f32 }
+    } else if m.muted {
+        return 0.0f32
+    }
+    if m.gain < 0.0f32 { 0.0f32 } else { m.gain }
+}
+
+fn clamp_i16(v: f64) -> i16 {
+    if v >= 32767.0 {
+        32767i16
+    } else if v <= -32768.0 {
+        -32768i16
+    } else {
+        v.round().to_i16()
+    }
+}
+
+/// Mixes `count` samples starting at `start` into packed little-endian `s16le` bytes.
+pub fn mix_block_s16le(
+    original: [i16],
+    tracks: [Vec<i16>],
+    mix: [TrackMix],
+    original_mode: bool,
+    start: u64,
+    count: u64,
+) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(count * 2)
+    let n_tracks = tracks.len()
+    let gains = Vec.with_capacity<f32>(n_tracks)
+    for ti in 0..n_tracks {
+        gains.push(track_effective_gain(mix, ti))
+    }
+
+    for k in 0..count {
+        let pos = start + k
+        let sample: i16 = if original_mode {
+            if pos < original.len() { original[pos] } else { 0i16 }
+        } else {
+            let acc: f64 = 0.0
+            for ti in 0..n_tracks {
+                let g = gains[ti]
+                if g > 0.0f32 {
+                    if pos < tracks[ti].len() {
+                        acc += tracks[ti][pos].to_f64() * g.to_f64()
+                    }
+                }
+            }
+            clamp_i16(acc)
+        }
+        b.push_u16_le(i16_to_u16(sample))
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Renders the entire mix (honoring Original A/B, Solo, Mute, and Gains) to mono `Vec<i16>`.
+pub fn render_full_mix(
+    original: [i16],
+    tracks: [Vec<i16>],
+    mix: [TrackMix],
+    original_mode: bool,
+) -> Vec<i16> {
+    let n = original.len()
+    let out = Vec.with_capacity<i16>(n)
+    let n_tracks = tracks.len()
+    let gains = Vec.with_capacity<f32>(n_tracks)
+    for ti in 0..n_tracks {
+        gains.push(track_effective_gain(mix, ti))
+    }
+    for pos in 0..n {
+        if original_mode {
+            out.push(original[pos])
+        } else {
+            let acc: f64 = 0.0
+            for ti in 0..n_tracks {
+                let g = gains[ti]
+                if g > 0.0f32 {
+                    if pos < tracks[ti].len() {
+                        acc += tracks[ti][pos].to_f64() * g.to_f64()
+                    }
+                }
+            }
+            out.push(clamp_i16(acc))
+        }
+    }
+    out
+}
+
+/// Formats sample position as `MM:SS.d` (e.g. `01:07.4`).
+pub fn format_time(samples: u64, sample_rate: u32) -> str {
+    let sr = if sample_rate == 0u32 { 16000u64 } else { sample_rate.to_u64() }
+    let tenths_total = (samples * 10) / sr
+    let tenths = tenths_total % 10
+    let secs_total = tenths_total / 10
+    let mins = secs_total / 60
+    let secs = secs_total % 60
+    let m_pad = if mins < 10 { "0" } else { "" }
+    let s_pad = if secs < 10 { "0" } else { "" }
+    "${m_pad}${mins}:${s_pad}${secs}.${tenths}"
+}
+
+test "wav round trip preserves samples" {
+    let src: Vec<i16> = [0i16, 1000i16, -1000i16, 32767i16, -32768i16, 42i16]
+    let raw = encode_wav_pcm16(src, 16000u32)
+    let parsed = parse_wav_pcm16(raw) catch { _ => { assert false; return } }
+    assert parsed.sample_rate == 16000u32
+    assert parsed.samples.len() == 6
+    assert parsed.samples[0] == 0i16
+    assert parsed.samples[1] == 1000i16
+    assert parsed.samples[2] == -1000i16
+    assert parsed.samples[3] == 32767i16
+    assert parsed.samples[4] == -32768i16
+    assert parsed.samples[5] == 42i16
+}
+
+test "mix honors solo mute gain and clamping" {
+    let orig: Vec<i16> = [5000i16, -5000i16]
+    let t0: Vec<i16> = [1000i16, 20000i16]
+    let t1: Vec<i16> = [2000i16, 20000i16]
+    let tracks: Vec<Vec<i16>> = [move t0, move t1]
+
+    // Normal sum with clamping on sample 1
+    let m_all: Vec<TrackMix> = [TrackMix {}, TrackMix {}]
+    let r_all = render_full_mix(orig, tracks, m_all, false)
+    assert r_all[0] == 3000i16
+    assert r_all[1] == 32767i16
+
+    // Solo track 0 silences track 1
+    let m_solo: Vec<TrackMix> = [TrackMix { solo: true, gain: 1.5f32 }, TrackMix { gain: 1.0f32 }]
+    let r_solo = render_full_mix(orig, tracks, m_solo, false)
+    assert r_solo[0] == 1500i16
+
+    // Original A/B bypasses stems
+    let r_orig = render_full_mix(orig, tracks, m_solo, true)
+    assert r_orig[0] == 5000i16
+    assert r_orig[1] == -5000i16
+}
+
+test "format time formats minutes seconds and tenths" {
+    assert format_time(0, 16000u32) == "00:00.0"
+    assert format_time(16000 * 67 + 6400, 16000u32) == "01:07.4"
+}
+
+test "peaks and live mix block streaming match expected bytes" {
+    let s0: Vec<i16> = [0i16, 16384i16, -32767i16, 0i16]
+    let peaks = compute_peaks(s0, 2)
+    assert peaks.len() == 2
+    assert peaks[0] > 0.5f32 && peaks[0] < 0.8f32
+    assert peaks[1] > 0.99f32
+
+    let t0: Vec<i16> = [1000i16, -2000i16, 3000i16, 4000i16]
+    let t1: Vec<i16> = [500i16, 500i16, 500i16, 500i16]
+    let tracks: Vec<Vec<i16>> = [move t0, move t1]
+    let mix: Vec<TrackMix> = [TrackMix { gain: 1.0f32 }, TrackMix { muted: true, gain: 1.0f32 }]
+    let blk = mix_block_s16le(s0, tracks, mix, false, 1, 2)
+    assert blk.len() == 4
+    // Sample 1 is -2000 (0xF830 -> LE 0x30, 0xF8), Sample 2 is 3000 (0x0BB8 -> LE 0xB8, 0x0B)
+    assert blk[0] == 0x30u8 && blk[1] == 0xF8u8
+    assert blk[2] == 0xB8u8 && blk[3] == 0x0Bu8
+}

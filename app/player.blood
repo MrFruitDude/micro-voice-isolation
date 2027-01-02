@@ -1,0 +1,126 @@
+namespace micro_studio_app
+
+/// Shared live playback + mixer state synchronized between the UI thread and the audio thread.
+pub struct AudioShared {
+    pub shutdown: bool = false
+    pub playing: bool = false
+    pub original_mode: bool = false
+    pub sample_rate: u32 = 16000u32
+    pub total_samples: u64 = 0
+    pub playhead: u64 = 0
+    pub seek_gen: u64 = 0
+    pub original: Vec<i16> = []
+    pub tracks: Vec<Vec<i16>> = []
+    pub mix: Vec<TrackMix> = []
+}
+
+/// Real-time audio streaming loop running inside a `std.tasks` worker.
+/// Mixes 30 ms (`480`-sample) chunks live from `AudioShared` and streams s16le PCM to `ffplay`
+/// so Solo, Mute, Gain, Original A/B, and Seek respond in ~40 ms without restarting playback.
+pub fn audio_worker_loop(
+    shared: std.sync.Shared<std.sync.Mutex<AudioShared>>,
+    ffplay_bin: str,
+) needs { std.sys.Process, std.tasks.Tasks } {
+    let chunk_samples: u64 = 480 // 30 ms at 16 kHz
+
+    loop {
+        let should_stop = false
+        let want_play = false
+        let sr: u32 = 16000u32
+        let start_gen: u64 = 0
+
+        std.sync.Shared.with_mutex(shared) { mut st =>
+            should_stop = st.shutdown
+            want_play = st.playing && st.total_samples > 0
+            sr = st.sample_rate
+            start_gen = st.seek_gen
+            if want_play && st.playhead >= st.total_samples {
+                st.playhead = 0
+            }
+        }
+
+        if should_stop {
+            break
+        }
+        if !want_play {
+            std.tasks.sleep(std.time.millis(20)) catch { std.tasks.Cancelled { .. } => break }
+            continue
+        }
+
+        // Spawn low-latency ffplay PCM sink
+        let cmd = std.sys.command(ffplay_bin)
+        cmd.args = [
+            "-f", "s16le",
+            "-ar", "${sr}",
+            "-ac", "1",
+            "-nodisp",
+            "-autoexit",
+            "-fflags", "nobuffer",
+            "-flags", "low_delay",
+            "-loglevel", "quiet",
+            "-i", "pipe:0",
+        ]
+        let opts = std.sys.SpawnOptions.piped()
+        let child_res = try { std.sys.spawn_io(cmd, opts)? }
+        let .Ok(child) = move child_res else {
+            // If ffplay failed to spawn, pause so we don't spin.
+            std.sync.Shared.with_mutex(shared) { mut st => st.playing = false }
+            std.tasks.sleep(std.time.millis(50)) catch { std.tasks.Cancelled { .. } => break }
+            continue
+        }
+
+        loop {
+            let chunk: Vec<u8> = []
+            let reached_end = false
+            let keep_going = false
+
+            std.sync.Shared.with_mutex(shared) { mut st =>
+                if st.shutdown || !st.playing || st.total_samples == 0 || st.seek_gen != start_gen {
+                    keep_going = false
+                } else if st.playhead >= st.total_samples {
+                    st.playing = false
+                    st.playhead = 0
+                    reached_end = true
+                    keep_going = false
+                } else {
+                    let rem = st.total_samples - st.playhead
+                    let take = if rem < chunk_samples { rem } else { chunk_samples }
+                    chunk = mix_block_s16le(
+                        st.original,
+                        st.tracks,
+                        st.mix,
+                        st.original_mode,
+                        st.playhead,
+                        take,
+                    )
+                    st.playhead += take
+                    keep_going = true
+                }
+            }
+
+            if !keep_going {
+                if reached_end {
+                    child.close_stdin()
+                    let _ = child.wait() catch { std.sys.IoError { .. } => { break } }
+                } else {
+                    // Instant stop on Pause / Seek / Shutdown so old buffered audio cuts off immediately.
+                    child.abort()
+                }
+                break
+            }
+
+            let wr = try { child.write_all(chunk)? }
+            if wr.is_err() {
+                child.abort()
+                std.sync.Shared.with_mutex(shared) { mut st => st.playing = false }
+                break
+            }
+            // Pace slightly below real-time (24 ms for 30 ms audio) so ffplay buffer stays tight (~45 ms).
+            let sl = try { std.tasks.sleep(std.time.millis(24))? }
+            if sl.is_err() {
+                child.abort()
+                return
+            }
+        }
+    }
+}

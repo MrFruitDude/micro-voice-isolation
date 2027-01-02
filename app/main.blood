@@ -1,0 +1,834 @@
+namespace micro_studio_app
+
+// Cloudflare-inspired dark studio palette
+const BG_ROOT: u32 = 0x0E1015u32
+const BG_PANEL: u32 = 0x161A22u32
+const BG_CARD: u32 = 0x1B202Bu32
+const BG_HOVER: u32 = 0x232938u32
+const BORDER_SUB: u32 = 0x272E3Du32
+const TEXT_PRI: u32 = 0xF3F5F8u32
+const TEXT_SEC: u32 = 0x9AA4B5u32
+const TEXT_MUTED: u32 = 0x6B768Au32
+const CF_ORANGE: u32 = 0xF6821Fu32
+const CF_ORANGE_HI: u32 = 0xFF973Au32
+const MUTE_RED: u32 = 0xEF4444u32
+const OK_GREEN: u32 = 0x22C55Eu32
+
+pub enum Msg {
+    OpenDialog
+    PasteFile
+    PathEdited { text: str }
+    SubmitPath
+    TogglePlay
+    Restart
+    SeekRatio { ratio: f32 }
+    ToggleOriginal
+    ToggleSolo { idx: u64 }
+    ToggleMute { idx: u64 }
+    SetGain { idx: u64, gain: f32 }
+    ResetMix
+    UnmuteAll
+    ExportMix
+    RevealTracks
+    Tick
+    DismissNotice
+}
+
+pub enum JobResult {
+    Ready { session: LoadedSession }
+    Failed { detail: str }
+}
+
+pub struct TrackUi {
+    pub id: str
+    pub label: str
+    pub wav_path: str
+    pub is_noise: bool
+    pub color_rgb: u32
+    pub peaks: Vec<f32>
+    pub muted: bool = false
+    pub solo: bool = false
+    pub gain: f32 = 1.0f32
+}
+
+pub struct AppState {
+    pub path_input: str = ""
+    pub processing: bool = false
+    pub status_text: str = ""
+    pub notice_text: str = ""
+    pub notice_is_error: bool = false
+    pub has_session: bool = false
+    pub source_name: str = ""
+    pub out_dir: str = ""
+    pub sample_rate: u32 = 16000u32
+    pub total_samples: u64 = 0
+    pub elapsed_ms: u64 = 0
+    pub playhead: u64 = 0
+    pub playing: bool = false
+    pub original_mode: bool = false
+    pub original_peaks: Vec<f32> = []
+    pub tracks: Vec<TrackUi> = []
+}
+
+fn c(rgb: u32) -> ui.Color {
+    ui.Color.from_rgb(rgb, 1.0f32)
+}
+
+fn ca(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(rgb, a)
+}
+
+fn pad_all(p: f32) -> ui.Insets {
+    ui.Insets { left: p, top: p, right: p, bottom: p, specified: true }
+}
+
+fn pad_xy(x: f32, y: f32) -> ui.Insets {
+    ui.Insets { left: x, top: y, right: x, bottom: y, specified: true }
+}
+
+fn font_sz(pt: f32, face: u8) -> ui.Font {
+    ui.Font { size_pt: pt, face, explicit_face: true }
+}
+
+fn build_mix_vec(tracks: [TrackUi]) -> Vec<TrackMix> {
+    let out = Vec.with_capacity<TrackMix>(tracks.len())
+    for i in 0..tracks.len() {
+        let t = tracks[i]
+        out.push(TrackMix { muted: t.muted, solo: t.solo, gain: t.gain })
+    }
+    out
+}
+
+fn sync_mix_to_audio(s: AppState, audio: std.sync.Shared<std.sync.Mutex<AudioShared>>) {
+    let mv = build_mix_vec(s.tracks)
+    std.sync.Shared.with_mutex(audio) { mut st =>
+        st.mix = move mv
+        st.original_mode = s.original_mode
+    }
+}
+
+fn start_job(
+    mut s: AppState,
+    raw_path: str,
+    job_tx: std.sync.Sink<str>,
+    audio: std.sync.Shared<std.sync.Mutex<AudioShared>>,
+    mut cmds: ui.Cmds<Msg>,
+) {
+    let cleaned = clean_input_path(raw_path)
+    if cleaned.is_empty() {
+        s.notice_text = "Choose or paste an audio or video file first."
+        s.notice_is_error = true
+        return
+    }
+    // Pause any active playback before loading a new recording.
+    s.playing = false
+    std.sync.Shared.with_mutex(audio) { mut st => st.playing = false }
+
+    s.processing = true
+    s.path_input = cleaned.clone()
+    s.status_text = "Starting pipeline for ${basename_of(cleaned)}..."
+    s.notice_text = ""
+    s.notice_is_error = false
+    let _ = job_tx.try_send(move cleaned)
+    cmds.after(std.time.millis(50), Msg.Tick)
+}
+
+fn draw_waveform_canvas(
+    mut ctx: ui.canvas.Ctx,
+    w: f32,
+    h: f32,
+    peaks: [f32],
+    color_rgb: u32,
+    dimmed: bool,
+    play_ratio: f32,
+) {
+    let mid_y = h * 0.5f32
+    // Subtle center baseline
+    ctx.line(
+        ui.canvas.Pt.new(0.0f32, mid_y),
+        ui.canvas.Pt.new(w, mid_y),
+        ui.canvas.StrokeStyle { width: 1.0f32, ink: ca(BORDER_SUB, 0.7f32) },
+    )
+    let n = peaks.len()
+    if n > 0 {
+        let step = w / n.to_f32()
+        let bar_w = if step > 2.4f32 { step * 0.58f32 } else { 1.6f32 }
+        let base_a = if dimmed { 0.22f32 } else { 0.92f32 }
+        let played_ink = ca(color_rgb, base_a)
+        let unplayed_ink = ca(color_rgb, base_a * 0.48f32)
+        let max_half = h * 0.44f32
+        let play_x = play_ratio * w
+        for i in 0..n {
+            let x = (i.to_f32() + 0.5f32) * step
+            let amp = peaks[i]
+            let half = if amp * max_half < 1.5f32 { 1.5f32 } else { amp * max_half }
+            let ink = if x <= play_x { played_ink } else { unplayed_ink }
+            ctx.line(
+                ui.canvas.Pt.new(x, mid_y - half),
+                ui.canvas.Pt.new(x, mid_y + half),
+                ui.canvas.StrokeStyle { width: bar_w, ink },
+            )
+        }
+    }
+    // Playhead cursor
+    let px = play_ratio * w
+    ctx.line(
+        ui.canvas.Pt.new(px, 2.0f32),
+        ui.canvas.Pt.new(px, h - 2.0f32),
+        ui.canvas.StrokeStyle { width: 2.0f32, ink: c(CF_ORANGE) },
+    )
+}
+
+fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style { bg: .Some(c(BG_ROOT)), color: .Some(c(TEXT_PRI)) })
+    let header_st = v.style(ui.Style {
+        bg: .Some(c(BG_PANEL)),
+        border: .Some(c(BORDER_SUB)),
+        border_w: 1.0f32,
+        radius: 12.0f32,
+        pad: pad_xy(16.0f32, 12.0f32),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(c(BG_CARD)),
+        border: .Some(c(BORDER_SUB)),
+        border_w: 1.0f32,
+        radius: 12.0f32,
+        pad: pad_all(16.0f32),
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(c(TEXT_PRI)),
+        font: font_sz(18.0f32, ui.FACE_BOLD),
+    })
+    let badge_st = v.style(ui.Style {
+        bg: .Some(ca(CF_ORANGE, 0.16f32)),
+        border: .Some(ca(CF_ORANGE, 0.45f32)),
+        border_w: 1.0f32,
+        radius: 6.0f32,
+        pad: pad_xy(8.0f32, 3.0f32),
+        color: .Some(c(CF_ORANGE_HI)),
+        font: font_sz(11.0f32, ui.FACE_SEMIBOLD),
+    })
+    let sec_st = v.style(ui.Style {
+        color: .Some(c(TEXT_SEC)),
+        font: font_sz(12.5f32, ui.FACE_REGULAR),
+    })
+    let mono_st = v.style(ui.Style {
+        color: .Some(c(TEXT_PRI)),
+        font: font_sz(13.0f32, ui.FACE_TABULAR_MONO),
+    })
+    let field_st = v.style(ui.Style {
+        bg: .Some(c(BG_ROOT)),
+        border: .Some(c(BORDER_SUB)),
+        border_w: 1.0f32,
+        radius: 8.0f32,
+        pad: pad_xy(10.0f32, 6.0f32),
+        color: .Some(c(TEXT_PRI)),
+        font: font_sz(12.5f32, ui.FACE_REGULAR),
+    })
+    let primary_btn = v.style(ui.Style {
+        bg: .Some(c(CF_ORANGE)),
+        hover_bg: .Some(c(CF_ORANGE_HI)),
+        radius: 8.0f32,
+        pad: pad_xy(14.0f32, 8.0f32),
+        color: .Some(c(0x0B0D12u32)),
+        font: font_sz(13.0f32, ui.FACE_SEMIBOLD),
+    })
+    let ghost_btn = v.style(ui.Style {
+        bg: .Some(c(BG_HOVER)),
+        hover_bg: .Some(c(0x2D3548u32)),
+        border: .Some(c(BORDER_SUB)),
+        border_w: 1.0f32,
+        radius: 8.0f32,
+        pad: pad_xy(12.0f32, 7.0f32),
+        color: .Some(c(TEXT_PRI)),
+        font: font_sz(12.5f32, ui.FACE_MEDIUM),
+    })
+
+    // Global keyboard shortcuts
+    v.key(ui.KeyIn.Space, ui.Mods {}, Msg.TogglePlay)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.SubmitPath)
+    v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods {}, Msg.Restart)
+    v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, Msg.OpenDialog)
+    v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true }, Msg.PasteFile)
+    v.key(ui.KeyIn.Char { ch: 'e' }, ui.Mods { cmd: true }, Msg.ExportMix)
+
+    v.col("root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 14.0f32, pad: pad_all(18.0f32) }) { mut v =>
+        // 1. Header Bar
+        v.row("header", ui.Box { style: header_st, w: .Fill, h: .Hug, gap: 12.0f32, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("brand", ui.Box { w: .Hug, h: .Hug, gap: 10.0f32, align: .Center }) { mut v =>
+                v.text("app_title", "MICRO STUDIO", title_st)
+                v.text("blood_tag", "PURE BLOOD", badge_st)
+                if s.has_session {
+                    let spk_cnt = if s.tracks.len() > 0 && s.tracks[s.tracks.len() - 1].is_noise {
+                        s.tracks.len() - 1
+                    } else {
+                        s.tracks.len()
+                    }
+                    let meta = "${s.source_name}  ·  ${spk_cnt} speakers  ·  ${format_time(s.total_samples, s.sample_rate)}"
+                    v.text("meta", meta, sec_st)
+                }
+            }
+            v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: 8.0f32, align: .Center }) { mut v =>
+                v.button_styled("btn_open", "Open File...", primary_btn, Msg.OpenDialog)
+                v.button_styled("btn_paste", "Paste File", ghost_btn, Msg.PasteFile)
+                if s.has_session {
+                    v.button_styled("btn_export", "Export Mix...", ghost_btn, Msg.ExportMix)
+                    v.button_styled("btn_reveal", "Show Tracks", ghost_btn, Msg.RevealTracks)
+                }
+            }
+        }
+
+        // 2. Notice banner (success / error)
+        if !s.notice_text.is_empty() {
+            let n_col = if s.notice_is_error { MUTE_RED } else { OK_GREEN }
+            let notice_st = v.style(ui.Style {
+                bg: .Some(ca(n_col, 0.14f32)),
+                border: .Some(ca(n_col, 0.45f32)),
+                border_w: 1.0f32,
+                radius: 10.0f32,
+                pad: pad_xy(14.0f32, 9.0f32),
+            })
+            let n_txt_st = v.style(ui.Style { color: .Some(c(TEXT_PRI)), font: font_sz(12.5f32, ui.FACE_MEDIUM) })
+            v.row("notice", ui.Box { style: notice_st, w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("notice_msg", s.notice_text, n_txt_st)
+                v.button_styled("notice_x", "Dismiss", ghost_btn, Msg.DismissNotice)
+            }
+        }
+
+        // 3. Universal File Path Input Bar (paste / drag path / pick any audio or video)
+        v.row("path_bar", ui.Box { w: .Fill, h: .Hug, gap: 8.0f32, align: .Center }) { mut v =>
+            v.field(
+                "path_input",
+                "Drop or paste path to any audio or video (MP4, MOV, MKV, MP3, M4A, WAV, FLAC, Voice Memo...)",
+                s.path_input,
+                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 36.0f32 }, style: field_st },
+            ) { move txt => Msg.PathEdited { text: move txt } }
+            v.button_styled("btn_go", "Isolate Voices", primary_btn, Msg.SubmitPath)
+        }
+
+        // 4. Main Workspace (Processing / Empty State / Multi-Track Mixer)
+        if s.processing {
+            let proc_title = v.style(ui.Style { color: .Some(c(CF_ORANGE_HI)), font: font_sz(16.0f32, ui.FACE_SEMIBOLD) })
+            v.col("proc_card", ui.Box { style: card_st, w: .Fill, h: .Fill, gap: 10.0f32, align: .Center, justify: .Center }) { mut v =>
+                v.text("proc_h", "Processing Recording...", proc_title)
+                v.text("proc_s", s.status_text, sec_st)
+                v.text("proc_hint", "Decoding via ffmpeg -> isolating individual speakers locally on CPU.", sec_st)
+            }
+        } else if !s.has_session {
+            let hero_st = v.style(ui.Style { color: .Some(c(TEXT_PRI)), font: font_sz(22.0f32, ui.FACE_BOLD) })
+            let drop_card = v.style(ui.Style {
+                bg: .Some(c(BG_CARD)),
+                border: .Some(ca(CF_ORANGE, 0.45f32)),
+                border_w: 1.5f32,
+                radius: 16.0f32,
+                pad: pad_all(36.0f32),
+            })
+            v.col("empty_drop", ui.Box { style: drop_card, w: .Fill, h: .Fill, gap: 14.0f32, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(Msg.OpenDialog)
+                v.text("hero_t", "Drop in any audio or video recording", hero_st)
+                v.text("hero_sub", "Supports MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC, OGG, Opus, Voice Memos, Plaud & more.", sec_st)
+                v.text("hero_sub2", "Click anywhere here to choose a file, press Cmd+V to paste a file from Finder, or paste a path above.", sec_st)
+                v.row("hero_btns", ui.Box { w: .Hug, h: .Hug, gap: 10.0f32, pad: pad_xy(0.0f32, 8.0f32) }) { mut v =>
+                    v.button_styled("hero_open", "Choose Audio or Video...", primary_btn, Msg.OpenDialog)
+                    v.button_styled("hero_paste", "Paste Copied File (Cmd+V)", ghost_btn, Msg.PasteFile)
+                }
+            }
+        } else {
+            // Transport & Master Controls
+            let play_ratio = if s.total_samples > 0 {
+                (s.playhead.to_f64() / s.total_samples.to_f64()).to_f32()
+            } else {
+                0.0f32
+            }
+            let play_lbl = if s.playing { "Pause" } else { "Play" }
+            let ab_st = if s.original_mode { primary_btn } else { ghost_btn }
+            let ab_lbl = if s.original_mode { "Hearing: Original" } else { "Hearing: Isolated Mix" }
+
+            v.col("transport", ui.Box { style: card_st, w: .Fill, h: .Hug, gap: 10.0f32 }) { mut v =>
+                v.row("tr_top", ui.Box { w: .Fill, h: .Hug, gap: 10.0f32, align: .Center, justify: .SpaceBetween }) { mut v =>
+                    v.row("tr_left", ui.Box { w: .Hug, h: .Hug, gap: 8.0f32, align: .Center }) { mut v =>
+                        v.button_styled("btn_play", play_lbl, primary_btn, Msg.TogglePlay)
+                        v.button_styled("btn_restart", "Restart", ghost_btn, Msg.Restart)
+                        v.button_styled("btn_ab", ab_lbl, ab_st, Msg.ToggleOriginal)
+                        let tc = "${format_time(s.playhead, s.sample_rate)} / ${format_time(s.total_samples, s.sample_rate)}"
+                        v.text("timecode", tc, mono_st)
+                    }
+                    v.row("tr_right", ui.Box { w: .Hug, h: .Hug, gap: 8.0f32, align: .Center }) { mut v =>
+                        v.button_styled("btn_unmute", "Unmute All", ghost_btn, Msg.UnmuteAll)
+                        v.button_styled("btn_reset", "Reset Gains", ghost_btn, Msg.ResetMix)
+                    }
+                }
+                v.row("tr_scrub", ui.Box { w: .Fill, h: .Hug, gap: 10.0f32, align: .Center }) { mut v =>
+                    v.text("scrub_lbl", "Position", sec_st)
+                    ui.kit.slider(
+                        mut v,
+                        "timeline_scrub",
+                        "Playback position",
+                        play_ratio,
+                        ui.kit.SliderSpec { min: 0.0f32, max: 1.0f32, step: 0.002f32, width: 860.0f32 },
+                        .Dark,
+                    ) { r => Msg.SeekRatio { ratio: r } }
+                }
+            }
+
+            // Track Strips (scrollable)
+            let any_solo = has_any_solo(build_mix_vec(s.tracks))
+            let solo_on_st = v.style(ui.Style {
+                bg: .Some(c(CF_ORANGE)),
+                hover_bg: .Some(c(CF_ORANGE_HI)),
+                radius: 6.0f32,
+                pad: pad_xy(10.0f32, 5.0f32),
+                color: .Some(c(0x0B0D12u32)),
+                font: font_sz(12.0f32, ui.FACE_BOLD),
+            })
+            let mute_on_st = v.style(ui.Style {
+                bg: .Some(c(MUTE_RED)),
+                hover_bg: .Some(ca(MUTE_RED, 0.85f32)),
+                radius: 6.0f32,
+                pad: pad_xy(10.0f32, 5.0f32),
+                color: .Some(c(TEXT_PRI)),
+                font: font_sz(12.0f32, ui.FACE_BOLD),
+            })
+            let pill_off_st = v.style(ui.Style {
+                bg: .Some(c(BG_ROOT)),
+                hover_bg: .Some(c(BG_HOVER)),
+                border: .Some(c(BORDER_SUB)),
+                border_w: 1.0f32,
+                radius: 6.0f32,
+                pad: pad_xy(10.0f32, 5.0f32),
+                color: .Some(c(TEXT_SEC)),
+                font: font_sz(12.0f32, ui.FACE_SEMIBOLD),
+            })
+            let track_name_st = v.style(ui.Style {
+                color: .Some(c(TEXT_PRI)),
+                font: font_sz(14.0f32, ui.FACE_SEMIBOLD),
+            })
+            let gain_st = v.style(ui.Style {
+                color: .Some(c(TEXT_SEC)),
+                font: font_sz(12.0f32, ui.FACE_TABULAR_MONO),
+            })
+
+            v.scroll("tracks_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0f32 }) { mut v =>
+                for ti in 0..s.tracks.len() {
+                    let tr = s.tracks[ti]
+                    let active_track = if s.original_mode {
+                        false
+                    } else if any_solo {
+                        tr.solo
+                    } else {
+                        !tr.muted
+                    }
+                    let strip_border = if active_track { ca(tr.color_rgb, 0.55f32) } else { c(BORDER_SUB) }
+                    let strip_st = v.style(ui.Style {
+                        bg: .Some(c(BG_CARD)),
+                        border: .Some(strip_border),
+                        border_w: 1.0f32,
+                        radius: 12.0f32,
+                        pad: pad_xy(14.0f32, 10.0f32),
+                    })
+                    let dot_st = v.style(ui.Style {
+                        bg: .Some(c(tr.color_rgb)),
+                        radius: 4.0f32,
+                    })
+                    let pct = (tr.gain * 100.0f32).round().to_u64()
+                    let s_st = if tr.solo { solo_on_st } else { pill_off_st }
+                    let m_st = if tr.muted { mute_on_st } else { pill_off_st }
+                    let idx_copy = ti
+                    let rgb_copy = tr.color_rgb
+                    let dimmed = !active_track
+
+                    v.row_ix(ti, ui.Box { style: strip_st, w: .Fill, h: .Hug, gap: 14.0f32, align: .Center }) { mut v =>
+                        // Left column: track identity + Solo / Mute + Volume Slider
+                        v.col("ctrl", ui.Box { w: .Fixed { pt: 290.0f32 }, h: .Hug, gap: 8.0f32 }) { mut v =>
+                            v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 8.0f32, align: .Center, justify: .SpaceBetween }) { mut v =>
+                                v.row("id", ui.Box { w: .Hug, h: .Hug, gap: 8.0f32, align: .Center }) { mut v =>
+                                    v.on_click(Msg.ToggleSolo { idx: idx_copy })
+                                    v.rect("swatch", ui.Box { style: dot_st, w: .Fixed { pt: 8.0f32 }, h: .Fixed { pt: 18.0f32 } })
+                                    v.text("name", tr.label, track_name_st)
+                                }
+                                v.row("sm", ui.Box { w: .Hug, h: .Hug, gap: 6.0f32, align: .Center }) { mut v =>
+                                    v.button_styled("solo", "S", s_st, Msg.ToggleSolo { idx: idx_copy })
+                                    v.button_styled("mute", "M", m_st, Msg.ToggleMute { idx: idx_copy })
+                                }
+                            }
+                            v.row("vol", ui.Box { w: .Fill, h: .Hug, gap: 8.0f32, align: .Center }) { mut v =>
+                                ui.kit.slider(
+                                    mut v,
+                                    "gain",
+                                    "Track volume",
+                                    tr.gain,
+                                    ui.kit.SliderSpec { min: 0.0f32, max: 2.0f32, step: 0.05f32, width: 220.0f32 },
+                                    .Dark,
+                                ) { g => Msg.SetGain { idx: idx_copy, gain: g } }
+                                v.text("pct", "${pct}%", gain_st)
+                            }
+                        }
+
+                        // Right column: color-coded waveform + live playhead
+                        let wf_st = v.style(ui.Style {
+                            bg: .Some(c(BG_ROOT)),
+                            border: .Some(c(BORDER_SUB)),
+                            border_w: 1.0f32,
+                            radius: 8.0f32,
+                        })
+                        v.canvas_styled(
+                            "wf",
+                            ui.Size { w: 660.0f32, h: 64.0f32 },
+                            wf_st,
+                        ) { mut ctx, _t =>
+                            draw_waveform_canvas(mut ctx, 660.0f32, 64.0f32, tr.peaks, rgb_copy, dimmed, play_ratio)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        ui.WindowHost,
+        ui.desktop.DesktopSys,
+        ui.desktop.Host.Live,
+    } {
+        let initial_arg: Option<str> = {
+            let a = std.os.args()
+            if a.len() > 0 { .Some(a[0].clone()) } else { .None }
+        }
+
+        let tools = discover_tools()
+        let audio_shared = std.sync.Shared.new_mutex(AudioShared {})
+        let status_shared = std.sync.Shared.new_mutex("")
+        let job_ch = std.sync.Channel.new<str>(4)
+        let res_ch = std.sync.Channel.new<JobResult>(4)
+
+        let job_tx = job_ch.sink()
+
+        let exit_code: u8 = 0u8
+        scope {
+            let t_audio = fork {
+                let a_worker = audio_shared.share()
+                defer std.sync.Shared.release_mutex(move a_worker)
+                audio_worker_loop(a_worker, tools.ffplay)
+            }
+
+            let t_sep = fork {
+                let st_worker = status_shared.share()
+                let res_tx = res_ch.sink()
+                defer std.sync.Shared.release_mutex(move st_worker)
+                defer std.sync.Sink.release(move res_tx)
+                loop {
+                    let next = try { job_ch.recv()? }
+                    let .Ok(path) = move next else { break }
+                    let out = try { process_recording(path, tools, st_worker)? }
+                    match move out {
+                        .Ok(sess) => { let _ = res_tx.try_send(JobResult.Ready { session: move sess }) }
+                        .Err(e) => {
+                            let detail = match e {
+                                EngineError.MissingTool { detail } => detail
+                                EngineError.DecodeFailed { detail } => detail
+                                EngineError.SeparateFailed { detail } => detail
+                                EngineError.LoadFailed { detail } => detail
+                            }
+                            let _ = res_tx.try_send(JobResult.Failed { detail })
+                        }
+                    }
+                }
+            }
+
+            let init_state = AppState {}
+            let has_initial_path = false
+            if initial_arg is .Some(p) {
+                let cleaned = clean_input_path(p)
+                if !cleaned.is_empty() {
+                    init_state.path_input = move cleaned
+                    has_initial_path = true
+                }
+            }
+
+            let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+            defer runner.close()
+            let state = move init_state
+            let opened = false
+            let sent_initial = false
+
+            while !runner.should_exit() {
+                let keep = runner.next(
+                    mut state,
+                    |_, mut sh| { sh.window(ui.app.MAIN, "Micro Studio", 1040.0f32, 740.0f32) },
+                    |_, s, mut v| { draw_app(s, mut v) },
+                    |mut s, move msg, mut cmds| {
+                        match move msg {
+                            Msg.OpenDialog => {
+                                let picked = ui.desktop.open_files(ui.desktop.OpenFileOptions {
+                                    title: .Some("Choose any audio or video recording"),
+                                    prompt: .Some("Isolate Voices"),
+                                    can_choose_files: true,
+                                    allows_multiple: false,
+                                    allowed_extensions: [],
+                                }) catch {
+                                    ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.Failed { .. } => .None
+                                }
+                                if picked is .Some(paths) {
+                                    if !paths.is_empty() {
+                                        start_job(mut s, paths[0], job_tx, audio_shared, mut cmds)
+                                    }
+                                }
+                            }
+                            Msg.PasteFile => {
+                                let files = ui.desktop.clipboard_read_files() catch {
+                                    ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.Failed { .. } => []
+                                }
+                                if !files.is_empty() {
+                                    start_job(mut s, files[0], job_tx, audio_shared, mut cmds)
+                                } else {
+                                    s.notice_text = "Clipboard has no copied file. Copy an audio or video file in Finder (Cmd+C), then press Cmd+V."
+                                    s.notice_is_error = true
+                                }
+                            }
+                            Msg.PathEdited { text } => {
+                                s.path_input = move text
+                            }
+                            Msg.SubmitPath => {
+                                let p = s.path_input.clone()
+                                start_job(mut s, p, job_tx, audio_shared, mut cmds)
+                            }
+                            Msg.TogglePlay => {
+                                if s.has_session && !s.processing {
+                                    s.playing = !s.playing
+                                    std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                                        st.playing = s.playing
+                                    }
+                                    if s.playing {
+                                        cmds.after(std.time.millis(33), Msg.Tick)
+                                    }
+                                }
+                            }
+                            Msg.Restart => {
+                                if s.has_session {
+                                    s.playhead = 0
+                                    std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                                        st.playhead = 0
+                                        st.seek_gen += 1
+                                    }
+                                }
+                            }
+                            Msg.SeekRatio { ratio } => {
+                                if s.has_session && s.total_samples > 0 {
+                                    let r = if ratio < 0.0f32 { 0.0f32 } else if ratio > 1.0f32 { 1.0f32 } else { ratio }
+                                    let pos = (r.to_f64() * s.total_samples.to_f64()).round().to_u64()
+                                    let clamped = if pos < s.total_samples { pos } else { s.total_samples - 1 }
+                                    s.playhead = clamped
+                                    std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                                        st.playhead = clamped
+                                        st.seek_gen += 1
+                                    }
+                                }
+                            }
+                            Msg.ToggleOriginal => {
+                                if s.has_session {
+                                    s.original_mode = !s.original_mode
+                                    sync_mix_to_audio(s, audio_shared)
+                                }
+                            }
+                            Msg.ToggleSolo { idx } => {
+                                if idx < s.tracks.len() {
+                                    s.original_mode = false
+                                    s.tracks[idx].solo = !s.tracks[idx].solo
+                                    if s.tracks[idx].solo {
+                                        s.tracks[idx].muted = false
+                                    }
+                                    sync_mix_to_audio(s, audio_shared)
+                                }
+                            }
+                            Msg.ToggleMute { idx } => {
+                                if idx < s.tracks.len() {
+                                    s.original_mode = false
+                                    s.tracks[idx].muted = !s.tracks[idx].muted
+                                    if s.tracks[idx].muted {
+                                        s.tracks[idx].solo = false
+                                    }
+                                    sync_mix_to_audio(s, audio_shared)
+                                }
+                            }
+                            Msg.SetGain { idx, gain } => {
+                                if idx < s.tracks.len() {
+                                    s.original_mode = false
+                                    s.tracks[idx].gain = gain
+                                    sync_mix_to_audio(s, audio_shared)
+                                }
+                            }
+                            Msg.ResetMix => {
+                                for i in 0..s.tracks.len() {
+                                    s.tracks[i].gain = 1.0f32
+                                }
+                                sync_mix_to_audio(s, audio_shared)
+                            }
+                            Msg.UnmuteAll => {
+                                s.original_mode = false
+                                for i in 0..s.tracks.len() {
+                                    s.tracks[i].muted = false
+                                    s.tracks[i].solo = false
+                                }
+                                sync_mix_to_audio(s, audio_shared)
+                            }
+                            Msg.ExportMix => {
+                                if s.has_session {
+                                    let dest = ui.desktop.save_file(ui.desktop.SaveFileOptions {
+                                        title: .Some("Export Mixed Audio"),
+                                        prompt: .Some("Export WAV"),
+                                        default_name: .Some("micro-studio-mix.wav"),
+                                        allowed_extensions: ["wav"],
+                                    }) catch {
+                                        ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.Failed { .. } => .None
+                                    }
+                                    if dest is .Some(out_path) {
+                                        let wav_bytes: Vec<u8> = []
+                                        std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                                            let mixed = render_full_mix(st.original, st.tracks, st.mix, st.original_mode)
+                                            wav_bytes = encode_wav_pcm16(mixed, st.sample_rate)
+                                        }
+                                        let wr = try { std.sys.Fs.write(out_path, wav_bytes)? }
+                                        if wr.is_ok() {
+                                            s.notice_text = "Exported mix to ${out_path}"
+                                            s.notice_is_error = false
+                                        } else {
+                                            s.notice_text = "Failed to write ${out_path}"
+                                            s.notice_is_error = true
+                                        }
+                                    }
+                                }
+                            }
+                            Msg.RevealTracks => {
+                                if s.has_session && !s.out_dir.is_empty() {
+                                    let target = std.path.join(s.out_dir, "original.wav")
+                                    ui.desktop.reveal_file(target) catch {
+                                        ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.Failed { .. } => {
+                                            s.notice_text = "Could not reveal ${s.out_dir} in Finder."
+                                            s.notice_is_error = true
+                                        }
+                                    }
+                                }
+                            }
+                            Msg.DismissNotice => {
+                                s.notice_text = ""
+                            }
+                            Msg.Tick => {
+                                if s.processing {
+                                    std.sync.Shared.with_mutex(status_shared) { mut st =>
+                                        if !st.is_empty() {
+                                            s.status_text = st.clone()
+                                        }
+                                    }
+                                    let got = res_ch.try_recv()
+                                    if move got is .Ok(job_res) {
+                                        s.processing = false
+                                        match move job_res {
+                                            .Ready { session } => {
+                                                s.has_session = true
+                                                s.source_name = session.source_name
+                                                s.out_dir = session.out_dir
+                                                s.sample_rate = session.sample_rate
+                                                s.total_samples = session.total_samples
+                                                s.elapsed_ms = session.elapsed_ms
+                                                s.playhead = 0
+                                                s.playing = false
+                                                s.original_mode = false
+                                                s.original_peaks = move session.original_peaks
+
+                                                let ui_tracks = Vec.with_capacity<TrackUi>(session.tracks.len())
+                                                let pcm_tracks = Vec.with_capacity<Vec<i16>>(session.tracks.len())
+                                                let mix_vec = Vec.with_capacity<TrackMix>(session.tracks.len())
+                                                for tr in move session.tracks {
+                                                    ui_tracks.push(TrackUi {
+                                                        id: move tr.id,
+                                                        label: move tr.label,
+                                                        wav_path: move tr.wav_path,
+                                                        is_noise: tr.is_noise,
+                                                        color_rgb: tr.color_rgb,
+                                                        peaks: move tr.peaks,
+                                                        muted: tr.is_noise,
+                                                        solo: false,
+                                                        gain: 1.0f32,
+                                                    })
+                                                    pcm_tracks.push(move tr.samples)
+                                                    mix_vec.push(TrackMix { muted: tr.is_noise, solo: false, gain: 1.0f32 })
+                                                }
+                                                s.tracks = move ui_tracks
+                                                std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                                                    st.playing = false
+                                                    st.original_mode = false
+                                                    st.sample_rate = session.sample_rate
+                                                    st.total_samples = session.total_samples
+                                                    st.playhead = 0
+                                                    st.seek_gen += 1
+                                                    st.original = move session.original
+                                                    st.tracks = move pcm_tracks
+                                                    st.mix = move mix_vec
+                                                }
+                                                let sec = (session.elapsed_ms.to_f64() / 1000.0)
+                                                s.notice_text = "Ready in ${sec}s — Background noise muted by default. Press Space to play."
+                                                s.notice_is_error = false
+                                            }
+                                            .Failed { detail } => {
+                                                s.notice_text = detail
+                                                s.notice_is_error = true
+                                            }
+                                        }
+                                    } else {
+                                        cmds.after(std.time.millis(60), Msg.Tick)
+                                    }
+                                } else if s.playing {
+                                    std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                                        s.playhead = st.playhead
+                                        s.playing = st.playing
+                                    }
+                                    if s.playing {
+                                        cmds.after(std.time.millis(33), Msg.Tick)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+                if !opened {
+                    if !runner.is_open(ui.app.MAIN) {
+                        exit_code = 2u8
+                        break
+                    }
+                    opened = true
+                }
+                if has_initial_path && !sent_initial {
+                    sent_initial = true
+                    let _ = runner.send(mut state, ui.app.MAIN, Msg.SubmitPath) { mut s, move msg, mut cmds =>
+                        if msg is .SubmitPath {
+                            let p = s.path_input.clone()
+                            start_job(mut s, p, job_tx, audio_shared, mut cmds)
+                        }
+                    }
+                }
+                if !keep {
+                    break
+                }
+            }
+
+            // Clean shutdown of both background tasks on window close
+            std.sync.Shared.with_mutex(audio_shared) { mut st =>
+                st.shutdown = true
+                st.playing = false
+            }
+            std.sync.Sink.close(job_tx)
+            std.sync.Sink.release(move job_tx)
+            let _ = std.tasks.Task.join_ok(move t_audio)
+            let _ = std.tasks.Task.join_ok(move t_sep)
+        }
+
+        std.sync.Channel.release(move job_ch)
+        std.sync.Channel.release(move res_ch)
+        std.sync.Shared.release_mutex(move audio_shared)
+        std.sync.Shared.release_mutex(move status_shared)
+        exit_code
+    }
+}

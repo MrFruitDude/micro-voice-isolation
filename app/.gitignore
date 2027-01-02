@@ -1,0 +1,11 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/micro_studio_app
+/micro-studio-app
+/Micro Studio.app/

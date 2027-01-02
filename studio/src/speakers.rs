@@ -395,6 +395,7 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                     Some((fr.frame_masks, FRAME_10MS)),
                 )
             } else {
+                let raw_timeline = MixTimeline::analyze(&mut detector, &audio)?;
                 let encoder = Encoder::new(&env, models)?;
                 let discovered = discover::discover_with_sessions(
                     &env,
@@ -402,7 +403,7 @@ pub fn run(input: &Path, out: &Path, models: &Path, refs: &[PathBuf]) -> Result<
                     &audio,
                     detector,
                     encoder,
-                    fr.timeline,
+                    raw_timeline,
                 )?;
                 let n = discovered.speakers.len();
                 ensure!((1..=MAX_SPEAKERS).contains(&n), "expected 1 to 16 speakers");

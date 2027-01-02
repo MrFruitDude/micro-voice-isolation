@@ -1,23 +1,42 @@
-# Micro Studio Standard-Corpus Diarization & Cost-Performance Benchmark (`AMI-SDM` & `VoxConverse`)
+# Micro Studio Standard-Corpus Diarization & Cost-Performance Benchmark (`AMI-SDM`, `VoxConverse` & Wide 5-Domain Unseen Suite)
 
-## Micro Studio v5 Headline (Hybrid Nemotron-3 + pyannote INT8 Fusion + Guided Surgical Separation)
+## Micro Studio v6 Headline (80 Hz HPF + Noise-Gated Slow AGC + Dropout-Adaptive INT8 Fusion)
 
-**Micro Studio v5** (`SHA-256: 60cc9218e0513bfe6bf375212ab4db953f8e6bdf891ed2c172e2a68f39c7b4b3`, verified model bundle in [`v5-models.sha256`](v5-models.sha256), tuned strictly on `AMI-SDM validation` `8.68%` and `VoxConverse dev` `2.54%`) was evaluated on the **exact same 38 frozen test clips** (`16` AMI-SDM test meetings + `22` VoxConverse test files) alongside v4, v3, and standalone **NVIDIA Nemotron-3-Diarization INT8 (`101 MB`, no stems)**:
+**Micro Studio v6** (`SHA-256: 8ee3f02f85e2df2586a03a882d90dc6e69eca892c7817762398d8c3d03b36864`, calibrated strictly on `AMI-SDM validation` + `VoxConverse dev` with **zero test-set tuning**) was evaluated head-to-head against standalone **NVIDIA Nemotron-3-Diarization INT8 (`101 MB`, no stems)** on a **138-clip (96.8 min) 5-domain brand-new unseen held-out suite** plus all frozen official suites:
+
+### 1. Wide 5-Domain Unseen Held-Out Suite (138 Clips, Zero Test Tuning, `0` PCM Errors)
+
+| Unseen Held-Out Corpus | Clips (Audio) | **Micro Studio v6 (`+ stems`, CPU)** | **Standalone Nemotron-3 INT8 (`no stems`)** | Delta (`v6 − Nem3`) | v6 Exact Spk | v6 RTF | PCM Err |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **AMI-SDM `test` WIDE** *(t=60/360/540s, disjoint)* | 48 (36.0 min) | **17.68%** *(c25: 13.92%)* | 25.79% *(c25: 23.13%)* | **-8.11%** | **24/48** *(vs 22/48)* | 0.354× | **0** |
+| **AMI-IHM `test`** *(headset meetings)* | 16 (12.0 min) | **14.90%** *(c25: 11.66%)* | 26.38% *(c25: 24.52%)* | **-11.48%** | **14/16** *(vs 12/16)* | 0.289× | **0** |
+| **CALLHOME English** *(8 kHz telephone calls)* | 28 (21.0 min) | **15.01%** *(0.23% conf)* | 14.92% *(0.26% conf)* | +0.09% | **28/28** *(vs 28/28)* | 0.160× | **0** |
+| **VoxConverse WIDE** *(unseen shards 1–10)* | 40 (23.3 min) | **5.96%** *(c25: 3.85%)* | 5.07% *(c25: 2.96%)* | +0.89% | **35/40** *(vs 35/40)* | 0.122× | **0** |
+| **AliMeeting Mandarin** *(far-field dense ovl)* | 6 (4.5 min) | 29.25% *(tripped 29% blind fallback)* | **17.50%** | +11.75% | 3/6 *(vs 5/6)* | 2.914× | **0** |
+| **ALL 5 UNSEEN CORPORA (AGGREGATE)** | **138 (96.8 min)** | **14.70%** *(c25: **10.83%**)* | **17.83%** *(c25: 14.58%)* | **-3.13%** | **104/138** *(vs 102/138)* | **0.367×** | **0** |
+
+*(Diagnostic note preserved without test-set retuning: AliMeeting's dense 30–40% Mandarin overlap triggered `speakers.rs`'s `nem_ovl_ratio >= 0.29` blind-discovery threshold, discarding Nemotron's 17.5% diarization and running full blind separation at `2.91× RTF`. All other corpora stayed on the fast `0.12–0.35× RTF` guided path.)*
+
+![Micro Studio v6 vs NVIDIA Nemotron-3 across 5 unseen held-out domains](../assets/wide-unseen-vs-nemotron.png)
+
+### 2. Frozen Official Standard Corpora (`AMI-SDM test` 16 + `VoxConverse test` 22)
 
 | Corpus / Slice | System | Stems? | Exact Spk | Strict DER (`c=0`) | Miss | FA | Conf | DER (`c=0.25`) | RTF (CPU) | `CX32` (`$/hr`) | Med RSS |
 | --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **AMI-SDM `test` (`n=16`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **10/16** | **15.06%** | **9.0%** | 4.0% | **2.0%** | **12.00%** | **0.272×** | **$0.0041** | **457 MB** |
+| **AMI-SDM `test` (`n=16`)** | **Micro Studio v6 (HPF-AGC Fusion)** | **Yes (`0` err)** | **10/16** | **15.72%** | 9.8% | 4.1% | **1.8%** | **12.52%** | **0.280×** | **$0.0042** | **512 MB** |
+| **AMI-SDM `test` (`n=16`)** | Micro Studio v5 (INT8 Fusion) | Yes (`0` err) | 10/16 | 15.06% | 9.0% | 4.0% | 2.0% | 12.00% | 0.272× | $0.0041 | 457 MB |
 | **AMI-SDM `test` (`n=16`)** | Micro Studio v4 (`95 MB` VBx) | Yes (`0` err) | 6/16 | 18.73% | 9.2% | 3.3% | 6.3% | 15.19% | 0.368× | $0.0055 | 704 MB |
 | **AMI-SDM `test` (`n=16`)** | `Nemotron-3 INT8` *(same 16 clips)* | No | 12/16 | 25.16% | 21.5% | 2.5% | 1.2% | 22.81% | 0.003× | $0.006 *(GPU)* | — |
 | **AMI-SDM `test` (`n=16`)** | Micro Studio v3 (`327 MB`) | Yes | 7/16 | 26.85% | 13.0% | 6.7% | 7.2% | 23.01% | 1.864× | $0.0280 | 865 MB |
-| **VoxConverse `test` All (`n=22`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **21/22** | **5.07%** | **1.7%** | 3.1% | **0.3%** | **3.04%** | **0.139×** | **$0.0021** | **241 MB** |
-| **VoxConverse `test` `≤6` (`n=11`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **11/11** | **4.10%** | **0.8%** | 3.2% | **0.0%** | **2.37%** | **0.043×** | **$0.0006** | **236 MB** |
-| **VoxConverse `test` `>6` (`n=11`)** | **Micro Studio v5 (INT8 Fusion)** | **Yes (`0` err)** | **10/11** | **5.92%** | **2.4%** | 3.0% | **0.5%** | **3.64%** | **0.235×** | **$0.0035** | **261 MB** |
+| **VoxConverse `test` All (`n=22`)** | **Micro Studio v6 (HPF-AGC Fusion)** | **Yes (`0` err)** | **21/22** | **5.08%** | **2.0%** | **2.9%** | **0.3%** | **3.16%** | **0.132×** | **$0.0020** | **311 MB** |
+| **VoxConverse `test` `≤6` (`n=11`)** | **Micro Studio v6 (HPF-AGC Fusion)** | **Yes (`0` err)** | **11/11** | **4.78%** | **1.0%** | 3.8% | **0.0%** | **3.20%** | **0.041×** | **$0.0006** | **310 MB** |
+| **VoxConverse `test` `>6` (`n=11`)** | **Micro Studio v6 (HPF-AGC Fusion)** | **Yes (`0` err)** | **10/11** | **5.35%** | **2.9%** | **2.0%** | **0.5%** | **3.12%** | **0.224×** | **$0.0034** | **312 MB** |
+| **VoxConverse `test` All (`n=22`)** | Micro Studio v5 (INT8 Fusion) | Yes (`0` err) | 21/22 | 5.07% | 1.7% | 3.1% | 0.3% | 3.04% | 0.139× | $0.0021 | 241 MB |
 | **VoxConverse `test` All (`n=22`)** | Micro Studio v4 (`95 MB` VBx) | Yes (`0` err) | 13/22 | 10.96% | 2.9% | 3.4% | 4.6% | 7.94% | 0.143× | $0.0021 | 190 MB |
 | **VoxConverse `test` All (`n=22`)** | `Nemotron-3 INT8` *(same 22 clips)* | No | 21/22 | 4.01% | 2.0% | 1.8% | 0.2% | 2.03% | 0.003× | $0.006 *(GPU)* | — |
 
-- **AMI-SDM `test`:** v5 cuts DER to **`15.06%`** (`12.00%` `c=0.25`, `0.272× RTF`, `$0.0041/hr` `CX32`), **beating `pyannote precision-2` (`15.6%`, `$0.125/hr`)**, `pyannote community-1` (`19.9%`), `Sortformer v2.1` (`21.4%`), `pyannote 3.1` (`22.7%`), `AssemblyAI 3.7` (`25.0%`), **`Nemotron-3 INT8` head-to-head on the exact same 16 clips (`25.16%`, by 10.1 points!)**, `ElevenLabs Scribe v3` (`26.7%`), and `Deepgram Nova-3` (`29.0%`).
-- **VoxConverse `test`:** v5 cuts DER in half to **`5.07%`** overall (**`4.10%`** `≤6`, **`5.92%`** `>6`, **`21/22` exact speakers**, **`0.3%` confusion**, **`$0.0021/hr` `CX32`**), **dominating the entire VoxConverse Pareto frontier** and beating `Deepgram Nova-3` (`8.1%`, `123×` cost), `pyannote precision-2` (`8.5%`), `ElevenLabs Scribe v3` (`8.5%`), `DiariZen-Large v2` (`9.1%`), and `pyannote community-1` (`11.2%`) while outputting exact lossless-sum separated WAV stems.
+- **Real meetings (`ICSI Bdb001` + `pyannote_sample`, 210 s):** v6 drops strict DER from `9.33%` (v5) to **`8.42%`** (`3/3` exact, `0.34%` confusion, `4.42%` at `c=0.25`, `0.58×` RTF) and drops ICSI Whisper cpWER from `24.32%` to **`21.57%`** (`84.75%` word recall).
+- **Separation quality (`holdout-01` + sealed `holdout-02`):** v6 improves median overlap SI-SDR to **`+17.14 dB`** on `holdout-01` (`30/30`, `12/12`, `11.21%` Whisper cpWER) and **`+17.34 dB`** on sealed unseen `holdout-02` (`30/30`, `12/12`, `13.00%` DER), while holding **`+15.86 dB`** (`4/4` exact, `0` PCM errors) on the 4-way simultaneous edge test.
 
 ![Performance vs Cost Pareto frontier on AMI-SDM and VoxConverse](../assets/pareto-performance-cost.png)
 
